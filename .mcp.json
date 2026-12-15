@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "GTAM": {
+      "command": "cmd.exe",
+      "args": ["/d", "/s", "/c", "call", "./scripts/launch.cmd", "./bin/monitor.cjs"],
+      "cwd": ".",
+      "enabled": true,
+      "env_vars": ["CODEX_APP_TOOLS_PIPE_PATH", "CODEX_APP_TOOLS_CALLER_HOST_ID", "CODEX_THREAD_ID", "CODEX_MCP_NODE_PATH", "CODEX_HOME", "COMPACT_TRIGGER_CONFIG", "COMPACT_TRIGGER_DATA", "GTAM_NATIVE_ENTRY_ROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATH"],
+      "startup_timeout_sec": 15,
+      "tool_timeout_sec": 30
+    }
+  }
+}

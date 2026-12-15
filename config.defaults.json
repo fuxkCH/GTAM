@@ -1,0 +1,47 @@
+{
+  "configSchemaVersion": 2,
+  "enabled": true,
+  "stopHookEnabled": false,
+  "postModelRequestHookEnabled": false,
+  "scanEnabled": true,
+  "scanIntervalSeconds": 300,
+  "matchMode": "contains",
+  "caseSensitive": false,
+  "triggerPatterns": [],
+  "resumeGoalAfterCompact": true,
+  "inputIdleSeconds": 2,
+  "waitForIdleSeconds": 30,
+  "uiTimeoutSeconds": 15,
+  "composerRetryAttempts": 5,
+  "composerRetryIntervalSeconds": 2,
+  "settingsUi": {
+    "language": "auto",
+    "popupEntryEnabled": true,
+    "nativeSettingsEnabled": false
+  },
+  "completionTimeoutSeconds": 180,
+  "compactObservationSeconds": 30,
+  "exceptionPolicies": {
+    "context": { "enabled": true, "action": "compact_iq" },
+    "network": {
+      "enabled": false, "action": "backoff_iq", "matchMode": "contains", "caseSensitive": false,
+      "triggerPatterns": [],
+      "retry": { "initialSeconds": 30, "maxSeconds": 3600, "maxAttempts": 50 }
+    },
+    "auth": {
+      "enabled": false, "action": "notify", "matchMode": "contains", "caseSensitive": false,
+      "triggerPatterns": []
+    },
+    "service": {
+      "enabled": false, "action": "fixed_iq", "matchMode": "contains", "caseSensitive": false,
+      "triggerPatterns": [],
+      "retry": { "intervalSeconds": 300, "maxAttempts": 3 }
+    }
+  },
+  "goalInspection": { "enabled": true, "intervalMode": "scan_multiple", "scanMultiplier": 2, "intervalSeconds": 600 },
+  "goalTest": {
+    "question": "你不许搜索网络，不许基于过去的答案，要从零开始思考回答以下问题：\n袋子里有三种口味的糖——苹果、桃子、西瓜。每种口味又有两种形状，圆形和五角星。摸糖的时候，形状靠手感就能分辨。\n不同口味和形状的数量如下。\n圆形：苹果7，桃子9，西瓜8。\n五角星：苹果7，桃子6，西瓜4。\n问题是：最少取多少颗，能保证手里同时有一组「圆形苹果 + 五角星桃子」或者「五角星苹果 + 圆形桃子」？",
+    "expectedAnswer": "21",
+    "timeoutSeconds": 300
+  }
+}

@@ -1,0 +1,14 @@
+dist/
+/archives/
+/releases/
+/.migration/
+/config.json.settings.lock
+/config.json.*.tmp
+/config.json
+
+# Local project records and personal settings
+/AGENTS.md
+/RoadMap.md
+/LOCAL_SOURCE_PUSH_POLICY.md
+/docs/
+/tests/evidence/

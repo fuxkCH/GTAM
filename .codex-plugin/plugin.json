@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "GTAM",
+  "version": "1.5.0",
+  "mcpServers": "./.mcp.json",
+  "description": "goal模式任务的异常接管、自动化智商测试与任务启停。",
+  "author": { "name": "Local" },
+  "license": "UNLICENSED",
+  "keywords": ["GTAM", "codex", "hooks", "goal"],
+  "interface": {
+    "displayName": "GTAM",
+    "shortDescription": "Goal 模式任务的异常接管、自动化智商测试与任务启停。",
+    "longDescription": "Goal-task automatic management：automatic exception handling, auto-start/stop according to IQ test result for goal-mode task。监听 Stop、失败模型请求及定时扫描，按配置执行压缩、智商测试、状态保护和有限重试；项目根目录保留未恢复日志，Windows 通知提供辅助查看。",
+    "developerName": "Local",
+    "category": "Productivity",
+    "capabilities": ["Interactive"],
+    "defaultPrompt": ["配置触发压缩的文本或查看中断恢复插件状态。"]
+  }
+}

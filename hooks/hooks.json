@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "PostModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$PLUGIN_ROOT/hooks/stop.ps1\" -Mode post-model-request",
+            "commandWindows": "cmd.exe /d /s /c call \"%PLUGIN_ROOT%\\hooks\\post-model-request.cmd\"",
+            "timeout": 600,
+            "async": true,
+            "statusMessage": "检查来源聊天的请求失败错误"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -NoProfile -ExecutionPolicy Bypass -File \"$PLUGIN_ROOT/hooks/stop.ps1\"",
+            "commandWindows": "cmd.exe /d /s /c call \"%PLUGIN_ROOT%\\hooks\\stop.cmd\"",
+            "timeout": 600,
+            "async": true,
+            "statusMessage": "检查来源聊天的压缩触发文本"
+          }
+        ]
+      }
+    ]
+  }
+}
