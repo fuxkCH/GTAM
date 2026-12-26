@@ -188,11 +188,17 @@ test('the actual model slot remains occupied by a registered test after its work
  live.thread.status.type='idle';live.turns[0].status='completed';restarted.app.call=f.runtime.app.call;const free=await restarted.deps.acquireModelTestLease({sourceThreadId:'another-source'});assert.ok(free);await free.release();
  const rows=fs.readFileSync(path.join(root,'model-tests.jsonl'),'utf8').trim().split(/\r?\n/u).map(line=>JSON.parse(line));assert.equal(rows.findLast(row=>row.threadId===id).lifecycle,'completed');assert.equal(require('../lib/test-records.cjs').pendingTestRecords(root).some(value=>value.threadId===id),false);
 });
-test('an unreturned creation intent blocks the real model slot across a runtime restart',async t=>{
+test('an unknown creation blocks its own replay while later requests can acquire the model slot after restart',async t=>{
  const f=fixture(t),{appendRecord}=require('../lib/test-records.cjs'),creationId='12345678-abcd-4000-8000-123456789abc';
  appendRecord({type:'creation_intent',at:new Date().toISOString(),creationId,requestKey:'unknown-request',createdBy:'compact-on-trigger',sourceThreadId:'source-unknown',callerThreadId:'caller',settingsHash:'settings',promptHash:'prompt',model:'model',reasoningEffort:'max',directoryName:'compact-model-test-12345678-abc',title:'Compact 插件临时模型测试'},root);
  f.runtime.app.call=async()=>{throw new Error('no guessed ID may be read or created');};await assert.rejects(f.acquireModelTestLease({sourceThreadId:'source-unknown',requestKey:'unknown-request'}),/model_test_creation_unknown/u);
- const restarted=createRuntime('another-scanner',f.settings);restarted.app.call=f.runtime.app.call;await assert.rejects(restarted.deps.acquireModelTestLease({sourceThreadId:'other-source'}),/model_test_creation_unknown/u);
+ const restarted=createRuntime('another-scanner',f.settings);restarted.app.call=f.runtime.app.call;
+ for(const request of [{sourceThreadId:'other-source',requestKey:'another-request'},{sourceThreadId:'source-unknown',requestKey:'next-request'},{sourceThreadId:'legacy-source'}]){
+  const lease=await restarted.deps.acquireModelTestLease(request);assert.ok(lease);await lease.release();
+ }
+ const retry=await restarted.deps.acquireModelTestLease({sourceThreadId:'source-unknown',requestKey:'unknown-request',retryCreation:true});
+ assert.equal(retry.retryCreation,true);await retry.release();
+ assert.equal(require('../lib/test-records.cjs').pendingTestRecords(root).some(row=>row.intent?.creationId===creationId),true);
 });
 test('the real runtime reconciles a lost creation response and resumes the original Goal after IQ completion',async t=>{
  const f=fixture(t),{findRecord,pendingTestRecords}=require('../lib/test-records.cjs');
@@ -283,3 +289,50 @@ for(const [channel,threadStatus] of [
   }
  });
 }
+
+test('the runtime creates a fresh IQ attempt after an unknown creation and resumes the original Goal after compact',async t=>{
+ const f=fixture(t),{findRecord,pendingTestRecords}=require('../lib/test-records.cjs');
+ for(const name of ['model-tests.jsonl','临时模型测试记录.md'])fs.rmSync(path.join(root,name),{force:true});
+ const state=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>state.close());
+ state.exec('DROP TABLE IF EXISTS threads;CREATE TABLE threads (id TEXT,cwd TEXT,rollout_path TEXT,archived INTEGER,attached_thread_parent_id TEXT,source TEXT,thread_source TEXT)');
+ const id='fresh-after-unknown',file=path.join(root,'fresh-after-unknown.jsonl');
+ let snapshot,creates=0,compacts=0,resumes=0;
+ f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};
+ Object.assign(f.runtime.deps,{
+  report:()=>{},observeCompact:undefined,wait:async()=>{},acquireModelTestLease:f.acquireModelTestLease,
+  compact:async()=>{compacts++;f.snapshot.turns.unshift({id:'fresh-compact',status:'completed',items:[{type:'contextCompaction'}]});},
+  resume:async()=>{resumes++;db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');}
+ });
+ f.runtime.app.call=async(method,args)=>{
+  if(method==='read_thread')return structuredClone(args.threadId==='target'?f.snapshot:snapshot);
+  assert.equal(method,'create_thread');creates++;
+  if(creates===1)throw new Error('creation_response_lost');
+  const cwd=path.join(process.env.USERPROFILE,'Documents/Codex',args.target.directoryName),reply='最终答案：21';
+  snapshot={thread:{id,cwd,title:args.title,model:args.model,reasoningEffort:args.thinking,status:{type:'idle'}},turns:[{id:'new-answer-turn',status:'completed',items:[{type:'functionCallOutput',name:'create_thread',namespace:'codex_app'},{type:'agentMessage',phase:'final',text:reply}]}]};
+  const prompt=args.prompt.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;');
+  const rows=[
+   {type:'session_meta',payload:{id,cwd}},
+   {type:'response_item',payload:{type:'function_call_output',name:'create_thread',namespace:'codex_app',output:'<codex_delegation>\n  <source_thread_id>caller</source_thread_id>\n  <input>'+prompt+'</input>\n</codex_delegation>'}},
+   {type:'turn_context',payload:{turn_id:'new-answer-turn',model:args.model,effort:args.thinking}},
+   {type:'event_msg',payload:{type:'task_started',turn_id:'new-answer-turn'}},
+   {type:'response_item',payload:{type:'message',role:'assistant',phase:'final',content:[{type:'output_text',text:reply}]}},
+   {type:'event_msg',payload:{type:'task_complete',turn_id:'new-answer-turn'}}
+  ];
+  fs.writeFileSync(file,rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
+  state.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?,?)').run(id,cwd,file,0,null,'','');
+  return {threadId:id,hostId:'local',projectlessOutputDirectory:path.join(cwd,'outputs')};
+ };
+ assert.equal((await f.runtime.engine.scanOne('target')).status,'goal_test_pending');
+ assert.equal(f.runtime.goal('target').status,'blocked');assert.equal(resumes,0);
+ assert.equal((await f.runtime.engine.recover('target')).reason,'model_test_creation_unknown');assert.equal(creates,1);
+ const restarted=createRuntime('caller',f.settings);restarted.app.call=f.runtime.app.call;
+ Object.assign(restarted.deps,{config:()=>f.settings,acquireSessionLease:async()=>({release:async()=>true}),report:()=>{},resume:f.runtime.deps.resume});
+ assert.equal((await restarted.engine.scanOne('target')).status,'recovered');
+ assert.equal(creates,2);assert.equal(compacts,1);assert.equal(resumes,1);
+ const after=restarted.goal('target');assert.equal(after.goal_id,'original-goal');assert.equal(after.tokens_used,10);assert.equal(after.time_used_seconds,2);
+ assert.equal(findRecord(id,{},root).result.sealed,true);
+ const intents=fs.readFileSync(path.join(root,'model-tests.jsonl'),'utf8').trim().split(/\r?\n/u).map(line=>JSON.parse(line)).filter(row=>row.type==='creation_intent');
+ assert.equal(intents.length,2);assert.notEqual(intents[0].requestKey,intents[1].requestKey);
+ assert.equal(pendingTestRecords(root).length,1);assert.equal(pendingTestRecords(root)[0].intent.creationId,intents[0].creationId);
+ const lease=await restarted.deps.acquireModelTestLease({sourceThreadId:'other-goal',requestKey:'later-test'});assert.ok(lease);await lease.release();
+});

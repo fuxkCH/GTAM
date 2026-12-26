@@ -90,3 +90,24 @@ test("unknown source evidence remains pending and the next complete read can rec
  const pending=await f.engine.scanOne('source');assert.equal(pending.status,'evidence_pending');assert.equal(pending.reason,'source_item_page_changed');assert.deepEqual(f.calls,[]);assert.equal(readJson(path.join(f.root,'pending',hash('source')+'.json')).id,'source');
  f.snapshot.evidence={completeness:'complete'};f.deps.goalTest=async()=>({passed:true});assert.equal((await f.engine.scanOne('source')).status,'recovered');assert.equal(f.goal.status,'active');
 });
+
+test("a later scan starts a new request after creation reconciliation stays unknown and preserves the original Goal",async t=>{
+ const f=fixture(t),keys=[];let leases=0,releases=0;
+ f.deps.acquireModelTestLease=async options=>{
+  leases++;
+  if(leases===2)assert.equal(options.retryCreation,true);
+  return {retryCreation:leases===2,release:async()=>{releases++;}};
+ };
+ f.deps.goalTest=async(snapshot,settings,options)=>{
+  keys.push(options.requestKey);
+  return keys.length===1?{passed:false,lifecycle:'timeout_unknown',reason:'creation_response_lost',creationId:'lost-intent'}:{passed:true,lifecycle:'completed',answer:'21',threadId:'new-test'};
+ };
+ assert.equal((await f.engine.scanOne('source')).status,'goal_test_pending');
+ assert.equal(f.goal.status,'blocked');
+ const restarted=new Recovery({...defaults,enabled:true},f.root,f.deps);
+ assert.equal((await restarted.scanOne('source')).status,'recovered');
+ assert.notEqual(keys[0],keys[1]);assert.equal(releases,2);
+ assert.equal(f.reports.findLast(row=>row.status==='goal_test_passed').goalTestAttempt,2);
+ assert.equal(f.calls.filter(value=>value==='compact').length,1);
+ assert.equal(f.goal.goal_id,'original-goal');assert.equal(f.goal.token_budget,5000);assert.equal(f.goal.tokens_used,90);
+});

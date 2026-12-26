@@ -59,19 +59,19 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 <!-- quick-start:start -->
 ## Installation and use / 安装与使用
 
-GTAM 1.5.0 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
+GTAM 1.5.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
 
-GTAM 1.5.0 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
+GTAM 1.5.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
 
-[Download GTAM 1.5.0](https://github.com/fuxkCH/GTAM/releases/tag/v1.5.0)
+[Download GTAM 1.5.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.5.1)
 
-[下载 GTAM 1.5.0](https://github.com/fuxkCH/GTAM/releases/tag/v1.5.0)
+[下载 GTAM 1.5.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.5.1)
 
 ### Install and connect / 安装与接通
 
-1. Save your work, quit Codex from its application menu, and run `GTAM-1.5.0-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
+1. Save your work, quit Codex from its application menu, and run `GTAM-1.5.1-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
 
-   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.5.0-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
+   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.5.1-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
 
 2. When the installer launches Codex, open Settings → Hooks, review GTAM, and grant Hook trust. Return to the installer and wait for the connection check to finish.
 
@@ -111,6 +111,12 @@ Native control has priority. When the native route confirms that a command was n
 
 原生通道优先。原生明确确认命令未发送时，可在已解锁且可交互的桌面通过 UI 兜底。发送结果未知时先核对结果，再决定后续操作。锁屏控制需要原生通道可用。
 
+### Compact recovery in 1.5.1 / 1.5.1 压缩恢复修复
+
+An older `model_test_creation_unknown` record allows subsequent IQ-test requests to proceed. On the next scan, the same Goal first tries to recover its previous test. If its creation remains unknown, GTAM starts a new test attempt. A test with a confirmed chat ID continues using that chat. Recovery requires a passing answer and a fresh check of the original Goal, budget, progress, and compaction result.
+
+历史的 `model_test_creation_unknown` 记录允许后续智商测试请求继续执行。同一 Goal 在下一轮扫描时先尝试找回原测试，创建结果仍无法确认时启动新一次测试。已有精确会话 ID 的测试继续使用原会话。答题通过后还需复核原 Goal、预算、累计进度和压缩结果，才会恢复 Goal。
+
 ### Settings, upgrades, and removal / 设置、升级与卸载
 
 The settings popup has five tabs for triggers, event handling, IQ tests, IQ inspection, and logs. General execution settings control shared waiting limits. Each event category owns its matching rules and actions. Tabs and collapsible cards preserve the current category and unsaved input when switching layouts. Native detailed settings can be expanded, and both settings interfaces use the same local configuration.
@@ -140,9 +146,9 @@ Double-click the BAT build script. It reads the version from `.codex-plugin/plug
 
 [打开 BAT 构建脚本](scripts/生成安装器.bat)
 
-The output is saved under `dist/release/GTAM-1.5.0-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
+The output is saved under `dist/release/GTAM-1.5.1-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
 
-成品保存在 `dist/release/GTAM-1.5.0-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
+成品保存在 `dist/release/GTAM-1.5.1-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
 
 ```powershell
 python -X utf8 scripts/build-installer.py --release
