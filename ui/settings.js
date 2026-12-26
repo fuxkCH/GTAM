@@ -65,7 +65,7 @@ function fieldControl(id       ,field             ,value             ){
  let control        ;
  if(field.enum){control=document.createElement('select');for(const value of field.enum){const option=document.createElement('option');option.value=String(value);option.textContent=String(value);control.append(option);}}
  else if(id.endsWith('Question')||id.endsWith('Json')){control=document.createElement('textarea');control.rows=id.endsWith('Question')?10:8;control.className='multiline-setting';control.spellcheck=false;}
- else{control=document.createElement('input');control.type=field.type==='boolean'?'checkbox':field.type==='number'||field.type==='integer'?'number':id==='goalTestExpectedAnswer'?'password':'text';if(control.type==='number'){control.step=field.type==='integer'?'1':'any';if(field.minimum!==undefined)control.min=String(field.minimum);}if(control.type!=='checkbox'){control.required=true;control.autocomplete='off';}}
+ else{control=document.createElement('input');control.type=field.type==='boolean'?'checkbox':field.type==='number'||field.type==='integer'?'number':id==='goalTestExpectedAnswer'?'password':'text';if(control.type==='number'){control.step=field.type==='integer'?'1':'any';if(field.minimum!==undefined)control.min=String(field.minimum);if(field.maximum!==undefined)control.max=String(field.maximum);}if(control.type!=='checkbox'){control.required=true;control.autocomplete='off';}}
  control.id=id;control.name=id;control.setAttribute('aria-describedby',help.id);if(field.type==='boolean')(control                    ).checked=Boolean(value);else control.value=String(value);control.addEventListener('input',refresh);controls.set(id,control);
  row.append(description);
  if(id==='goalTestExpectedAnswer'){
@@ -108,7 +108,8 @@ async function loadFailures(panel            ){
 const popupPages=[
  {id:'mechanism',title:'mechanism',groups:[
   {title:'hooks',fields:['enabled','stopHookEnabled','postModelRequestHookEnabled']},
-  {title:'scan',fields:['scanEnabled','scanIntervalSeconds']}
+   {title:'scan',fields:['scanEnabled','scanIntervalSeconds']},
+   {title:'notifications',fields:['notificationDurationSeconds']}
  ]},
  {id:'events',title:'events',groups:[]},
  {id:'test',title:'test',groups:[{title:'gate',fields:['goalTestQuestion','goalTestExpectedAnswer','goalTestTimeoutSeconds']}]},

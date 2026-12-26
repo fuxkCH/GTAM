@@ -5,6 +5,7 @@
   "postModelRequestHookEnabled": false,
   "scanEnabled": true,
   "scanIntervalSeconds": 300,
+  "notificationDurationSeconds": 3,
   "matchMode": "contains",
   "caseSensitive": false,
   "triggerPatterns": [],

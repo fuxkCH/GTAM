@@ -1,5 +1,5 @@
 type SettingValue=string|number|boolean;
-type SettingField={type:'string'|'number'|'integer'|'boolean';title:string;description?:string;enum?:SettingValue[];minimum?:number};
+type SettingField={type:'string'|'number'|'integer'|'boolean';title:string;description?:string;enum?:SettingValue[];minimum?:number;maximum?:number};
 type SettingsPacket={schema:{properties:Record<string,SettingField>};values:Record<string,SettingValue>;version:string;layout:{sections:{title:string;fields:string[]}[]}};
 type Control=HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement;
 const form=document.querySelector<HTMLFormElement>('#settings')!;
@@ -63,7 +63,7 @@ function fieldControl(id:string,field:SettingField,value:SettingValue){
  let control:Control;
  if(field.enum){control=document.createElement('select');for(const value of field.enum){const option=document.createElement('option');option.value=String(value);option.textContent=String(value);control.append(option);}}
  else if(id.endsWith('Question')||id.endsWith('Json')){control=document.createElement('textarea');control.rows=id.endsWith('Question')?10:8;control.className='multiline-setting';control.spellcheck=false;}
- else{control=document.createElement('input');control.type=field.type==='boolean'?'checkbox':field.type==='number'||field.type==='integer'?'number':id==='goalTestExpectedAnswer'?'password':'text';if(control.type==='number'){control.step=field.type==='integer'?'1':'any';if(field.minimum!==undefined)control.min=String(field.minimum);}if(control.type!=='checkbox'){control.required=true;control.autocomplete='off';}}
+ else{control=document.createElement('input');control.type=field.type==='boolean'?'checkbox':field.type==='number'||field.type==='integer'?'number':id==='goalTestExpectedAnswer'?'password':'text';if(control.type==='number'){control.step=field.type==='integer'?'1':'any';if(field.minimum!==undefined)control.min=String(field.minimum);if(field.maximum!==undefined)control.max=String(field.maximum);}if(control.type!=='checkbox'){control.required=true;control.autocomplete='off';}}
  control.id=id;control.name=id;control.setAttribute('aria-describedby',help.id);if(field.type==='boolean')(control as HTMLInputElement).checked=Boolean(value);else control.value=String(value);control.addEventListener('input',refresh);controls.set(id,control);
  row.append(description);
  if(id==='goalTestExpectedAnswer'){
@@ -106,7 +106,8 @@ async function loadFailures(panel:HTMLElement){
 const popupPages=[
  {id:'mechanism',title:'mechanism',groups:[
   {title:'hooks',fields:['enabled','stopHookEnabled','postModelRequestHookEnabled']},
-  {title:'scan',fields:['scanEnabled','scanIntervalSeconds']}
+   {title:'scan',fields:['scanEnabled','scanIntervalSeconds']},
+   {title:'notifications',fields:['notificationDurationSeconds']}
  ]},
  {id:'events',title:'events',groups:[]},
  {id:'test',title:'test',groups:[{title:'gate',fields:['goalTestQuestion','goalTestExpectedAnswer','goalTestTimeoutSeconds']}]},

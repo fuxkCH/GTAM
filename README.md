@@ -57,6 +57,7 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 <!-- behavior:end -->
 
 <!-- quick-start:start -->
+<!-- readme:quick-start -->
 ## Installation and use / 安装与使用
 
 GTAM 1.5.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
@@ -117,6 +118,12 @@ An older `model_test_creation_unknown` record allows subsequent IQ-test requests
 
 历史的 `model_test_creation_unknown` 记录允许后续智商测试请求继续执行。同一 Goal 在下一轮扫描时先尝试找回原测试，创建结果仍无法确认时启动新一次测试。已有精确会话 ID 的测试继续使用原会话。答题通过后还需复核原 Goal、预算、累计进度和压缩结果，才会恢复 Goal。
 
+### Windows notifications in 1.6.0 / 1.6.0 Windows 通知
+
+GTAM 1.6.0 uses its own Windows notification identity. Under Triggers → Notifications, set the auto-dismiss time to 1–60 seconds, with a default of 3 seconds. Check the GTAM sender under Windows Settings → System → Notifications to enable its notifications and banners. Recovery results remain available through `查看恢复状态.cmd` and the project's `Goal恢复失败记录.md` after the banner disappears.
+
+GTAM 1.6.0 使用独立的 Windows 通知身份。在“触发机制 → 通知”中设置自动消失时间，可选 1–60 秒，默认 3 秒。可在 Windows“设置 → 系统 → 通知”中找到 GTAM，开启它的通知与横幅。横幅消失后，恢复结果仍可通过 `查看恢复状态.cmd` 和项目内的 `Goal恢复失败记录.md` 查看。
+
 ### Settings, upgrades, and removal / 设置、升级与卸载
 
 The settings popup has five tabs for triggers, event handling, IQ tests, IQ inspection, and logs. General execution settings control shared waiting limits. Each event category owns its matching rules and actions. Tabs and collapsible cards preserve the current category and unsaved input when switching layouts. Native detailed settings can be expanded, and both settings interfaces use the same local configuration.
@@ -146,9 +153,9 @@ Double-click the BAT build script. It reads the version from `.codex-plugin/plug
 
 [打开 BAT 构建脚本](scripts/生成安装器.bat)
 
-The output is saved under `dist/release/GTAM-1.5.1-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
+The output is saved under `dist/release/GTAM-1.6.0-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
 
-成品保存在 `dist/release/GTAM-1.5.1-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
+成品保存在 `dist/release/GTAM-1.6.0-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
 
 ```powershell
 python -X utf8 scripts/build-installer.py --release
@@ -179,6 +186,7 @@ node bin/settings.cjs
 <!-- quick-start:end -->
 
 <!-- configuration:start -->
+<!-- readme:configuration -->
 ## Configuration / 配置
 
 Distribution defaults come from `config.defaults.json`. Periodic scans and running-Goal IQ inspection are enabled by default. Stop and PostModelRequest hooks, network recovery, and service-error recovery must be enabled as needed. Trigger texts start empty. The mandatory test before recovery uses the built-in question and expected answer, which can be edited in settings.
@@ -190,6 +198,7 @@ Distribution defaults come from `config.defaults.json`. Periodic scans and runni
 | `enabled` | boolean | `true` | Plugin switch<br>插件总开关 |
 | `stopHookEnabled` / `postModelRequestHookEnabled` | boolean / boolean | `false` / `false` | Stop and failed-request hooks<br>Stop 与失败请求监听 |
 | `scanEnabled` / `scanIntervalSeconds` | boolean / number | `true` / `300` | Startup and periodic scans, interval in seconds<br>启动及定时扫描，间隔单位秒 |
+| `notificationDurationSeconds` | integer | `3` | Notification auto-dismiss time, 1–60 seconds<br>通知自动消失时间，1–60 秒 |
 | `waitForIdleSeconds` | number | `30` | Shared maximum wait for a chat to become idle<br>各类共用的会话空闲等待上限，单位秒 |
 | `matchMode` / `caseSensitive` / `triggerPatterns` | string / boolean / string[] | `contains` / `false` / `[]` | Legacy context-matching fields, supports `regex`<br>上下文匹配兼容字段，支持 `regex` |
 | `goalTest.question` / `goalTest.expectedAnswer` | string / string | Built-in question / `21`<br>内置题目 / `21` | Required recovery test, expected answer stays local<br>恢复前必经测试，预期答案只用于本机校验 |

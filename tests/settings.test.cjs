@@ -17,6 +17,29 @@ test('settings entry preferences default to popup enabled and native fields hidd
  const f=fixture(t),packet=readSettings(f.file);assert.equal(packet.values.popupEntryEnabled,true);assert.equal(packet.values.nativeSettingsEnabled,false);
  const updated=updateSettings({expectedVersion:packet.version,set:{popupEntryEnabled:false,nativeSettingsEnabled:true}},f.file),raw=JSON.parse(fs.readFileSync(f.file,'utf8'));assert.equal(updated.values.popupEntryEnabled,false);assert.equal(updated.values.nativeSettingsEnabled,true);assert.deepEqual(raw.settingsUi,{popupEntryEnabled:false,nativeSettingsEnabled:true});assert.deepEqual(raw.custom,f.initial.custom);
 });
+
+test('notification duration defaults to three seconds and is editable in popup and native settings',t=>{
+ const {readNativeSettings,popupLanguages}=require('../lib/settings.cjs'),{normaliseConfig}=require('../lib/config.cjs');
+ const f=fixture(t),packet=readSettings(f.file,{popup:true});
+ assert.equal(normaliseConfig({}).notificationDurationSeconds,3);
+ assert.equal(packet.values.notificationDurationSeconds,3);
+ assert.equal(packet.schema.properties.notificationDurationSeconds.minimum,1);
+ assert.equal(packet.schema.properties.notificationDurationSeconds.maximum,60);
+ assert.ok(packet.layout.sections.some(section=>section.fields.includes('notificationDurationSeconds')));
+ const updated=updateSettings({expectedVersion:packet.version,set:{notificationDurationSeconds:7,nativeSettingsEnabled:true}},f.file);
+ assert.equal(updated.values.notificationDurationSeconds,7);
+ assert.equal(readNativeSettings(f.file).values.notificationDurationSeconds,7);
+ assert.equal(JSON.parse(fs.readFileSync(f.file,'utf8')).notificationDurationSeconds,7);
+ for(const catalog of Object.values(popupLanguages().catalogs))assert.ok(catalog.labels.notificationDurationSeconds.description);
+ const before=fs.readFileSync(f.file);
+ for(const value of [0,-1,1.5,61,'3']){
+  assert.throws(()=>normaliseConfig({notificationDurationSeconds:value}));
+  assert.throws(()=>updateSettings({expectedVersion:updated.version,set:{notificationDurationSeconds:value}},f.file));
+  assert.deepEqual(fs.readFileSync(f.file),before);
+ }
+ const restored=updateSettings({expectedVersion:updated.version,unset:['notificationDurationSeconds']},f.file);
+ assert.equal(restored.values.notificationDurationSeconds,3);
+});
 test('valid edits update booleans, times, patterns and nested test settings while preserving unknown data',t=>{
  const f=fixture(t),before=readSettings(f.file),updated=updateSettings({expectedVersion:before.version,set:{scanIntervalSeconds:120,caseSensitive:true,triggerPatternsJson:JSON.stringify(['短语一','短语二']),goalTestQuestion:'A new independent question',goalTestExpectedAnswer:'new-answer',goalTestTimeoutSeconds:90}},f.file),raw=JSON.parse(fs.readFileSync(f.file,'utf8'));
  assert.equal(updated.values.scanIntervalSeconds,120);assert.notEqual(updated.version,before.version);assert.equal(raw.caseSensitive,true);assert.deepEqual(raw.triggerPatterns,['短语一','短语二']);assert.equal(raw.goalTest.question,'A new independent question');assert.equal(raw.goalTest.expectedAnswer,'new-answer');assert.equal(raw.goalTest.timeoutSeconds,90);assert.equal(raw.goalTest.custom,'keep');assert.deepEqual(raw.custom,f.initial.custom);
