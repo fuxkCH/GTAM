@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),os=require("node:os"),path=require("node:path");
-const {publishStatus,statusPaths}=require("../lib/recovery-status.cjs");
+const {publishStatus,statusPaths,describe}=require("../lib/recovery-status.cjs");
 function fixture(t){const root=fs.mkdtempSync(path.join(os.tmpdir(),"compact-result-"));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));const notifications=[];return {root,notifications,notify:event=>notifications.push(event)};}
 test('a changed queued source explains the recovery hold and next scan without claiming a test failure',t=>{
  const f=fixture(t);publishStatus({id:'source',sourceTitle:'Source',status:'deferred',reason:'pending_source_turn_changed',currentTurnId:'new-turn',currentTurnStatus:'interrupted',updatedAt:'2026-12-09T05:00:00Z'},f.root,{notify:f.notify});
@@ -50,4 +50,20 @@ test("report content cannot inject markup or executable scripts",t=>{
 test("the status page retains the project history path after Goal recovery",t=>{
  const f=fixture(t),file=path.join(f.root,'Goal恢复失败记录.md');publishStatus({...failed,projectFailureRecord:file},f.root,{notify:f.notify});
  publishStatus({...failed,status:'recovered',goalStatus:'active'},f.root,{notify:f.notify});assert.ok(fs.readFileSync(statusPaths(f.root).html,'utf8').includes(file));
+});
+test('connectivity progress describes the next real operation and notifies once per attempt',t=>{
+ const f=fixture(t),state={id:'source',sourceTitle:'Source',interruptionId:'failed-turn',flow:'connectivity',exceptionType:'service',status:'connectivity_pending',reason:'connectivity_waiting',awaitingConnectivity:true,roundIndex:0,policyAttemptIndex:1,nextAttemptAt:'2026-12-07T02:05:06Z',updatedAt:'2026-12-07T02:04:06Z'};
+ publishStatus(state,f.root,{notify:f.notify});
+ assert.equal(f.notifications.length,1);assert.match(f.notifications[0].message,/模型连通/u);
+ assert.match(describe(state).retry,/检查模型连通证据/u);
+ publishStatus({...state,nextAttemptAt:'2026-12-07T02:06:06Z'},f.root,{notify:f.notify});assert.equal(f.notifications.length,1);
+ publishStatus({...state,policyAttemptIndex:2},f.root,{notify:f.notify});assert.equal(f.notifications.length,2);
+ assert.match(describe({...state,status:'waiting_retry',reason:'connectivity_failed',awaitingConnectivity:false}).retry,/先恢复 Goal/u);
+ assert.match(describe({...state,status:'deferred',pendingFailure:{status:'goal_test_failed',reason:'test_no_reply'}}).retry,/暂停/u);
+});
+test('connectivity failures notify with the retry time and keep an unconfirmed pause visible',t=>{
+ const f=fixture(t),state={...failed,flow:'connectivity',exceptionType:'network',status:'waiting_retry',reason:'connectivity_timeout',goalTest:null,roundIndex:0,policyAttemptIndex:1,nextAttemptAt:'2026-12-07T02:05:06Z'};
+ publishStatus(state,f.root,{notify:f.notify});assert.equal(f.notifications.length,1);assert.match(f.notifications[0].message,/连通超时/u);assert.match(f.notifications[0].message,/10:05:06/u);
+ publishStatus({...state,status:'deferred',reason:'goal_pause_unconfirmed',pendingFailure:{status:'goal_test_failed',reason:'test_no_reply'}},f.root,{notify:f.notify});
+ assert.equal(f.notifications.length,2);assert.match(f.notifications[1].message,/暂停.*确认/u);assert.doesNotMatch(f.notifications[1].message,/Goal 已暂停/u);
 });

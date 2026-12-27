@@ -115,3 +115,11 @@ test("Recovery passes the exact source directory to the project record writer",a
  const engine=new Recovery({...defaults,enabled:true},path.join(f.root,"runtime"),{read:async()=>structuredClone(snapshot),goal:()=>({goal_id:"original-goal",objective:"preserve",token_budget:null,tokens_used:1,status:"blocked"}),goalTest:async()=>({...f.state.goalTest}),log:()=>{},report:(state,thread)=>recordProjectFailure(state,thread)});
  assert.equal((await engine.scanOne("source")).status,"goal_test_failed");assert.ok(fs.existsSync(f.file));assert.equal((fs.readFileSync(f.file,"utf8").match(/^## /gmu)||[]).length,1);
 });
+test('connectivity failures are durably recorded for each attempt with the next recovery operation',t=>{
+ const f=fixture(t),state={...f.state,flow:'connectivity',exceptionType:'network',status:'waiting_retry',reason:'connectivity_failed',goalTest:null,roundIndex:0,policyAttemptIndex:1,nextAttemptAt:'2026-12-07T02:05:06Z'};
+ assert.equal(recordProjectFailure({...state,reason:'exception_retry_wait'},f.thread),null);
+ assert.equal(recordProjectFailure(state,f.thread)?.appended,true);
+ assert.equal(recordProjectFailure(state,f.thread)?.appended,false);
+ assert.equal(recordProjectFailure({...state,policyAttemptIndex:2},f.thread)?.appended,true);
+ const text=fs.readFileSync(f.file,'utf8');assert.equal((text.match(/^## /gmu)||[]).length,2);assert.match(text,/先恢复 Goal/u);assert.match(text,/10:05:06/u);
+});

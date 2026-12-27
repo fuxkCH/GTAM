@@ -149,6 +149,12 @@ test("a confirmed unsent Goal resume can retry with the original successful test
   f.deps.resume=async(snapshot,settings,options)=>{await options.onCommandAttempt({channel:"desktop"});if(++attempts===1)throw Object.assign(new Error("resume_button_not_unique"),{commandAttempted:false,safeToRetry:true});f.goal.status="active";};
   assert.equal((await f.engine.scanOne("chat-1")).status,"deferred");assert.equal((await f.engine.scanOne("chat-1")).status,"recovered");assert.equal(tests,1);assert.equal(attempts,2);
 });
+for(const reason of ['test_no_reply','test_turn_failed','test_answer_incorrect'])test('a compact recovery retries '+reason+' despite a separate test cleanup failure',async t=>{
+ const f=fixture(t);let tests=0;
+ f.deps.goalTest=async()=>++tests===1?{passed:false,reason,cleanupError:'test_conditional_delete_unavailable',lifecycle:'completed'}:{passed:true,lifecycle:'completed'};
+ assert.equal((await f.engine.scanOne('chat-1')).status,'goal_test_failed');assert.equal(f.goal.status,'blocked');
+ const result=await f.engine.scanOne('chat-1');assert.equal(result.status,'recovered');assert.equal(tests,2);assert.deepEqual(f.calls,[["compact","chat-1"],["resume"]]);
+});
 for(const [phase,status] of [["resolved","duplicate"],["superseded","changed"],["manual_review","manual_review"]])test("canonical "+phase+" is authoritative without a legacy file",async t=>{
   const f=fixture(t),file=taskFile(f.root,"chat-1\nfailed-1");writeTask(file,createTask({jobKind:"exception_recovery",jobKey:"chat-1\nfailed-1",sourceThreadId:"chat-1",phase}));const bytes=fs.readFileSync(file);
   assert.equal((await f.engine.scanOne("chat-1")).status,status);assert.deepEqual(f.calls,[]);assert.deepEqual(fs.readFileSync(file),bytes);

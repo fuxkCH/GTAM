@@ -23,7 +23,7 @@ test('structured errors outrank text and a disabled stronger category cannot fal
  const result=selectPolicy({errorCode:'insufficient_quota',httpStatus:429,matchResults:matches},p);assert.equal(result.type,'auth');assert.equal(result.status,'disabled');assert.equal(result.matchedBy,'code');
  assert.equal(selectPolicy({errorCode:'session_turn_limit_exceeded',httpStatus:500,matchResults:{auth:'match'}},p).type,'context');
  assert.equal(selectPolicy({errorCode:'ECONNRESET',httpStatus:500},p).type,'network');
- assert.equal(selectPolicy({httpStatus:403,matchResults:matches},p).type,'auth');
+ assert.equal(selectPolicy({httpStatus:403,matchResults:matches},p).type,'network');
  assert.equal(selectPolicy({httpStatus:503,matchResults:{context:'match'}},p).type,'service');
 });
 test('the Hook reference covers exactly the built-in HTTP and named request errors',()=>{
@@ -34,10 +34,10 @@ test('the Hook reference covers exactly the built-in HTTP and named request erro
  const config={enabled:true,stopHookEnabled:true,postModelRequestHookEnabled:true,exceptionPolicies:policies};
  const request={hook_event_name:'PostModelRequest',session_id:'test',turn_id:'turn',status:'failed'};
  const all=Object.values(catalog).flat();
- assert.equal(new Set(all).size,121);
+ assert.equal(new Set(all).size,122);
  assert.equal(all.filter(value=>typeof value==='string').length,18);
  for(let httpStatus=100;httpStatus<600;httpStatus++){
-  const expected=[401,403,429].includes(httpStatus)||httpStatus>=500;
+  const expected=[401,403,408,429].includes(httpStatus)||httpStatus>=500;
   assert.equal(all.includes(httpStatus),expected,String(httpStatus));
   assert.equal(selectPolicy({httpStatus},policies).status,expected?'selected':'no_match');
  }
@@ -52,7 +52,7 @@ test('the Hook reference covers exactly the built-in HTTP and named request erro
 });
 test('text precedence is auth then context then network then service and input stays immutable',()=>{
  const p=effectivePolicies({exceptionPolicies:{auth:{enabled:true,action:'iq_resume'}}},defaults).policies,input={matchResults:{auth:'match',context:'match',network:'match',service:'match'}},before=structuredClone(input);
- assert.deepEqual(selectPolicy(input,p),{status:'selected',type:'auth',action:'iq_resume',matchedBy:'text'});assert.deepEqual(input,before);
+ assert.deepEqual(selectPolicy(input,p),{status:'selected',type:'auth',action:'notify',matchedBy:'text'});assert.deepEqual(input,before);
  assert.equal(selectPolicy({matchResults:{network:'match'}},p).status,'disabled');assert.equal(selectPolicy({matchResults:{context:'no_match'}},p).status,'no_match');
 });
 test('an invalid or timed out stronger text matcher cannot authorize a weaker recovery',()=>{

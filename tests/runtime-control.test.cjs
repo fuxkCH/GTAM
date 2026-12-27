@@ -62,9 +62,33 @@ test('inspection requires native pause and resumes a GTAM-owned pause over deskt
  assert.equal((await f.runtime.inspect())[0].status,'recovered');assert.equal(tests,2);assert.equal(f.runtime.goal('target').status,'active');
 });
 
-test('the actual runtime schedules a network deadline and refuses an unverified ordinary Goal send without testing',async t=>{
- const f=fixture(t),{normaliseConfig}=require('../lib/config.cjs');Object.assign(f.settings,normaliseConfig({configSchemaVersion:2,enabled:true,exceptionPolicies:{network:{enabled:true}}}));f.runtime.engine.config=f.settings;let now=Date.parse('2026-12-07T02:00:00Z'),tests=0;f.runtime.deps.now=()=>now;f.runtime.deps.report=()=>{};f.snapshot.thread.hostId='local';f.snapshot.turns[0].error={code:'ECONNRESET',message:'Connection lost'};f.runtime.app.call=async method=>method==='list_threads'?{threads:[{id:'target',status:{type:'idle'}}],nextCursor:null}:structuredClone(f.snapshot);f.runtime.deps.goalTest=async()=>{tests++;throw new Error('unverified adapter must not spend a test');};f.runtime.deps.compact=f.runtime.deps.resume=async()=>{throw new Error('ordinary route is prohibited');};
- const first=(await f.runtime.scan())[0];assert.equal(first.status,'waiting_retry');assert.equal(Date.parse(first.nextAttemptAt),now+30000);now+=30000;const result=(await f.runtime.scan())[0];assert.equal(result.status,'deferred');assert.equal(result.reason,'conditional_goal_control_unverified');assert.equal(tests,0);assert.equal(f.runtime.goal('target').status,'blocked');assert.equal(f.runtime.goal('target').goal_id,'original-goal');
+for(const error of [{code:'ECONNRESET',message:'Connection lost'},'stream disconnected before completion',{httpStatus:401},{httpStatus:403}])test('the actual runtime resumes network failures before IQ: '+JSON.stringify(error),async t=>{
+ const f=fixture(t),{normaliseConfig}=require('../lib/config.cjs');Object.assign(f.settings,normaliseConfig({enabled:true,exceptionPolicies:{network:{enabled:true}}}));f.runtime.engine.config=f.settings;
+ let now=Date.now();f.runtime.deps.now=()=>now;f.runtime.deps.report=()=>{};f.snapshot.thread.hostId='local';f.snapshot.turns[0].error=error;
+ f.runtime.app.call=async method=>method==='list_threads'?{threads:[{id:'target',status:f.snapshot.thread.status}],nextCursor:null}:structuredClone(f.snapshot);
+ control.command=async(deps,home,snapshot,settings,action,options)=>{assert.equal(action,'resume');await options.onCommandAttempt();f.calls.push('resume');db.prepare('UPDATE thread_goals SET status=?').run('active');f.snapshot.thread.status.type='active';return {confirmed:true,goalId:'original-goal'};};
+ f.runtime.deps.goalTest=async(snapshot,settings,options)=>{f.calls.push('test');await options.onCreated({threadId:'answer'});return {passed:true,threadId:'answer'};};f.runtime.deps.validateGoalTestResult=()=>true;
+ const first=(await f.runtime.scan())[0];assert.equal(first.status,'waiting_retry');assert.equal(Date.parse(first.nextAttemptAt),now+1000);now+=1000;
+ assert.equal((await f.runtime.scan())[0].status,'connectivity_pending');assert.deepEqual(f.calls,['resume']);
+ f.snapshot.turns.unshift({id:'model-connected',status:'inProgress',items:[{id:'reply',type:'agentMessage',text:'Working'}]});
+ assert.equal((await f.runtime.scan())[0].status,'recovered');assert.deepEqual(f.calls,['resume','test']);assert.equal(f.runtime.goal('target').goal_id,'original-goal');
+});
+test('running-Goal inspection skips a Goal while its network connectivity is still pending',async t=>{
+ const f=fixture(t),{normaliseConfig}=require('../lib/config.cjs');Object.assign(f.settings,normaliseConfig({enabled:true,exceptionPolicies:{network:{enabled:true}},goalInspection:{enabled:true}}));
+ f.runtime.engine.config=f.settings;f.runtime.deps.report=()=>{};f.snapshot.thread.hostId='local';f.snapshot.turns[0].error={code:'ECONNRESET'};let now=Date.now();f.runtime.deps.now=()=>now;
+ f.runtime.app.call=async method=>method==='list_threads'?{threads:[{id:'target',status:f.snapshot.thread.status}],nextCursor:null}:structuredClone(f.snapshot);
+ control.command=async(deps,home,snapshot,settings,action,options)=>{await options.onCommandAttempt();db.prepare('UPDATE thread_goals SET status=?').run('active');f.snapshot.thread.status.type='active';return {confirmed:true,goalId:'original-goal'};};
+ f.runtime.deps.goalTest=async()=>{throw new Error('IQ must wait for network connectivity');};
+ await f.runtime.scan();now+=1000;assert.equal((await f.runtime.scan())[0].status,'connectivity_pending');
+ assert.deepEqual(await f.runtime.inspect(),[]);
+});
+
+test('the native runtime leaves explicit authentication errors for the user without retrying',async t=>{
+ const f=fixture(t),{normaliseConfig}=require('../lib/config.cjs');Object.assign(f.settings,normaliseConfig({enabled:true,exceptionPolicies:{auth:{enabled:true,action:'iq_resume'}}}));
+ f.runtime.engine.config=f.settings;f.runtime.deps.report=()=>{};f.snapshot.thread.hostId='local';f.snapshot.turns[0].error={httpStatus:401,code:'invalid_api_key'};let now=Date.now();f.runtime.deps.now=()=>now;
+ f.runtime.deps.goalTest=control.command=async()=>{throw new Error('explicit authentication failures require user action');};
+ assert.equal((await f.runtime.engine.scanOne('target')).status,'notified');now+=f.settings.scanIntervalSeconds*1000;
+ assert.equal((await f.runtime.engine.scanOne('target')).status,'duplicate');assert.deepEqual(f.calls,[]);
 });
 test('the actual runtime rejects an old passed cache with no committed sealed result',async t=>{
  const f=fixture(t),validate=f.runtime.deps.validateGoalTestResult;let tests=0,resumes=0;assert.equal(typeof validate,'function');
@@ -238,7 +262,7 @@ for(const [channel,threadStatus] of [
  ['native','idle'],['desktop','idle'],['desktop','notLoaded'],['changed','idle'],
  ['native','systemError'],['desktop','systemError'],['changed','systemError'],['new-turn','systemError']
 ]){
- test('service 503 tests after one second and verifies the Goal at dispatch: '+channel+' '+threadStatus,async t=>{
+ test('service 503 resumes before IQ and verifies the Goal at dispatch: '+channel+' '+threadStatus,async t=>{
   const f=fixture(t),{normaliseConfig}=require('../lib/config.cjs');
   Object.assign(f.settings,normaliseConfig({configSchemaVersion:2,enabled:true,postModelRequestHookEnabled:true,exceptionPolicies:{service:{enabled:true}}}));
   const {engine,deps}=f.runtime;
@@ -278,14 +302,17 @@ for(const [channel,threadStatus] of [
   now+=1;
   const result=await engine.scanOne('target');
   if(channel==='changed'||channel==='new-turn'){
-   assert.deepEqual(f.calls,['test']);assert.equal(f.runtime.goal('target').status,'blocked');
+   assert.deepEqual(f.calls,[]);assert.equal(f.runtime.goal('target').status,'blocked');
   }else{
-   assert.equal(result.status,'recovered',JSON.stringify(result));
-   assert.equal(result.resumeChannel,channel);
+   assert.equal(result.status,'connectivity_pending',JSON.stringify(result));
+   assert.deepEqual(f.calls,[channel]);
    assert.equal(f.runtime.goal('target').status,'active');
+   f.snapshot.turns.unshift({id:'connected-turn',status:'inProgress',items:[{id:'reply',type:'agentMessage',text:'Continuing the original task'}]});
+   f.snapshot.thread.status.type='active';
+   assert.equal((await engine.scanOne('target')).status,'recovered');
    await engine.postModelRequest(hook);
    await engine.scanOne('target');
-   assert.deepEqual(f.calls,['test',channel]);
+   assert.deepEqual(f.calls,[channel,'test']);
   }
  });
 }

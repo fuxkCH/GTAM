@@ -72,7 +72,7 @@ test('TypeScript settings UI reads, validates, saves, rejects stale edits and fi
  assert.ok(await page.locator('#contextEnabled').isVisible());
  await contextCard.getByRole('button').click();
  assert.ok(await page.locator('#contextEnabled').isHidden());
- assert.equal(await page.locator('#panel-events code:not([hidden])').count(),121);
+ assert.equal(await page.locator('#panel-events code:not([hidden])').count(),122);
  assert.ok(await page.locator('#save').isDisabled());
  await servicePatterns.fill('["503 Service Unavailable"]');
  await contextCard.getByRole('button').click();
@@ -108,7 +108,7 @@ test('TypeScript settings UI reads, validates, saves, rejects stale edits and fi
  await search.fill('403');
  await search.press('Enter');
  assert.equal(JSON.parse(fs.readFileSync(file)).exceptionPolicies,undefined);
- assert.equal(await selected.getAttribute('id'),'event-tab-auth');
+ assert.equal(await selected.getAttribute('id'),'event-tab-network');
  await search.clear();
  await page.locator('#event-tab-service').click();
  await eventLayout.selectOption('cards');
@@ -166,7 +166,7 @@ test('TypeScript settings UI reads, validates, saves, rejects stale edits and fi
    for(const code of ['401','403','429','500–599','502','503'])assert.ok(description.includes(code),id+' '+code);
    const list=help.locator('details');
    await list.locator('summary').click();
-   assert.equal(await list.locator('code:visible').count(),121);
+   assert.equal(await list.locator('code:visible').count(),122);
    assert.ok((await list.innerText()).includes('context_window_exceeded'));
    const codeSearch=help.locator('input[type=search]');
    await codeSearch.fill('503');
@@ -174,11 +174,11 @@ test('TypeScript settings UI reads, validates, saves, rejects stale edits and fi
    assert.equal(await list.locator('code:visible').innerText(),'503');
    const other=page.locator('.hook-code-search').nth(id==='stopHookEnabled'?1:0);
    assert.equal(await other.inputValue(),'');
-   assert.equal(await other.locator('..').locator('code:not([hidden])').count(),121);
+   assert.equal(await other.locator('..').locator('code:not([hidden])').count(),122);
    await codeSearch.fill('no_such_name');
    assert.equal(await list.getByRole('status').innerText(),words.noCodes);
    await codeSearch.fill('');
-   assert.equal(await list.locator('code:visible').count(),121);
+   assert.equal(await list.locator('code:visible').count(),122);
    await list.locator('summary').click();
   }
   const tab=page.locator('#sections [data-page=records]');

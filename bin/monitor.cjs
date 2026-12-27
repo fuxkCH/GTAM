@@ -13,6 +13,8 @@ const {enterWriter,currentWriterOwner}=require("../lib/writer-state.cjs");
 const {setTimeout:delay}=require("node:timers/promises");
 const {inspectOwner,createControlHandoff,retainPublishers}=require("../lib/control-owner.cjs");
 const {controlStatus}=require("../lib/control-status.cjs");
+const {openTestResults,testResultsTool,readTestResults,testResultsViewTool,testResultsThread,testResultsResource}=require('../lib/test-results.cjs');
+const {AppClient}=require('../lib/app-client.cjs');
 const version=require("../.codex-plugin/plugin.json").version;
 const statusFile=path.join(dataRoot,"monitor.json");
 const commandFile=path.resolve(__dirname,"../windows/command.ps1");
@@ -118,10 +120,39 @@ input.on("line",async line=>{
   let message;
   try{message=JSON.parse(line);}catch{return send(null,null,{code:-32700,message:"Invalid JSON"});}
   const {id,method,params}=message;
-  if(method==="initialize")return send(id,{protocolVersion:params?.protocolVersion||"2025-11-25",capabilities:{tools:{},experimental:{'openai/settings':settingsCapabilities}},serverInfo:{name:"GTAM",version}});
+  if(method==="initialize")return send(id,{protocolVersion:params?.protocolVersion||"2025-11-25",capabilities:{tools:{},resources:{},experimental:{'openai/settings':settingsCapabilities}},serverInfo:{name:"GTAM",version}});
   if(method==="notifications/initialized"){if(delegationPromise)return;delegationPromise=delegateToStandalone().then(active=>{delegated=active;if(!active)return start().catch(monitorError);},error=>{monitorError(error);return start().catch(monitorError);});return;}
   if(method==="ping")return send(id,{});
-  if(method==="tools/list")return send(id,{tools:[{name:"compact_trigger_status",description:"Read local compact trigger scanner status and configured interval.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},...localizedTools()]});
+  if(method==="tools/list")return send(id,{tools:[{name:"compact_trigger_status",description:"Read local compact trigger scanner status and configured interval.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}},testResultsTool(configuredLanguage()),testResultsViewTool(configuredLanguage()),...localizedTools()]});
+  if(method==='resources/list'){
+    const {text,_meta,...resource}=testResultsResource(configuredLanguage());
+    return send(id,{resources:[resource]});
+  }
+  if(method==='resources/read'){
+    const resource=testResultsResource(configuredLanguage());
+    if(params?.uri!==resource.uri)return send(id,null,{code:-32602,message:'Unknown resource'});
+    return send(id,{contents:[resource]});
+  }
+  if(method==='tools/call'&&params?.name==='gtam_test_results_view'){
+    try{
+      const args=params.arguments;
+      if(!args||typeof args!=='object'||Array.isArray(args)||Object.keys(args).length)throw new Error('test_results_invalid_arguments');
+      const threadId=testResultsThread(params._meta);
+      const result=readTestResults(dataRoot,threadId,{language:configuredLanguage()});
+      return send(id,{content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result});
+    }catch(error){return send(id,{isError:true,content:[{type:'text',text:error.message}]});}
+  }
+  if(method==='tools/call'&&params?.name==='gtam_test_results_open'){
+    if(stopping)return send(id,{isError:true,content:[{type:'text',text:'writer_stopping'}]});
+    const args=params.arguments;
+    if(!args||typeof args.threadId!=='string'||!args.threadId.trim()||Object.keys(args).some(key=>key!=='threadId'))return send(id,{isError:true,content:[{type:'text',text:'test_results_thread_required'}]});
+    try{
+      await delegationPromise;
+      if(!delegated)await ensureWriter();
+      const result=await openTestResults(new AppClient(args.threadId),dataRoot,args.threadId,{language:configuredLanguage()});
+      return send(id,{content:[{type:'text',text:JSON.stringify(result)}],structuredContent:result});
+    }catch(error){return send(id,{isError:true,content:[{type:'text',text:error.message}]});}
+  }
   if(method==="tools/call" && params?.name===settingsPopupTool.name){if(stopping)return send(id,{isError:true,content:[{type:"text",text:"writer_stopping"}]});if(!params.arguments||typeof params.arguments!=="object"||Array.isArray(params.arguments)||Object.keys(params.arguments).length)return send(id,{isError:true,content:[{type:"text",text:"settings_popup_invalid_arguments"}]});launchSettingsPopup().then(()=>send(id,{content:[{type:"text",text:require('../lib/i18n.cjs').messages(configuredLanguage()).opened}],structuredContent:{opened:true}}),error=>send(id,{isError:true,content:[{type:"text",text:"settings_popup_launch_failed: "+error.message}]}));return;}
   if(method==="tools/call" && settingsTools.some(tool=>tool.name===params?.name)){if(stopping)return send(id,null,{code:-32000,message:"writer_stopping"});Promise.resolve(delegationPromise).then(()=>delegated?callSettingsTool(params.name,params.arguments):ensureWriter().then(()=>callSettingsTool(params.name,params.arguments))).then(result=>send(id,result),error=>send(id,null,{code:-32000,message:error.message}));return;}
   if(method==="tools/call" && params?.name==="compact_trigger_status"){

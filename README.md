@@ -35,9 +35,9 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 
   Stop Hook、失败请求 Hook、启动及定时扫描共同发现匹配的中断。上下文、网络、鉴权、服务故障及限流各自配置匹配规则和处理动作。
 
-- Recovery can compact context and test the model in parallel. A passing result and a fresh check of the original Goal's identity, objective, budget, and progress are required before resuming it.
+- Context recovery can run compaction and the IQ test in parallel. After a passing result, GTAM rechecks the original Goal before resuming it. For network and service errors, GTAM resumes the original Goal first and waits for a model response before testing.
 
-  恢复流程可并行压缩上下文与独立答题。答题通过后，还要重新核对原 Goal 的身份、目标、预算及累计进度，才允许恢复。
+  上下文恢复可并行压缩和独立答题，答题通过后复核原 Goal 再恢复。遇到网络或服务故障时，GTAM 先恢复原 Goal，确认模型有响应后再答题。
 
 - Periodic IQ inspection tests running Goals. A failed test pauses the affected Goal, and a later passing test can resume a Goal paused by GTAM.
 
@@ -60,19 +60,19 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 <!-- readme:quick-start -->
 ## Installation and use / 安装与使用
 
-GTAM 1.5.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
+GTAM 1.8.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
 
-GTAM 1.5.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
+GTAM 1.8.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
 
-[Download GTAM 1.5.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.5.1)
+[Download GTAM 1.8.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.8.1)
 
-[下载 GTAM 1.5.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.5.1)
+[下载 GTAM 1.8.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.8.1)
 
 ### Install and connect / 安装与接通
 
-1. Save your work, quit Codex from its application menu, and run `GTAM-1.5.1-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
+1. Save your work, quit Codex from its application menu, and run `GTAM-1.8.1-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
 
-   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.5.1-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
+   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.8.1-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
 
 2. When the installer launches Codex, open Settings → Hooks, review GTAM, and grant Hook trust. Return to the installer and wait for the connection check to finish.
 
@@ -96,17 +96,21 @@ Cold-start connection checks allow up to 60 seconds. If Codex replaces its backg
 
 ### Recover from service errors / 服务故障恢复
 
-Enable PostModelRequest monitoring under Triggers. Under Event handling, enable the service/rate-limit category and select its increasing-interval IQ-test recovery action. Review the question, expected answer, and answer timeout under IQ test, then save. Each independent test makes a model request.
+Enable PostModelRequest monitoring under Triggers. Under Event handling, enable network or service/rate-limit handling and select its resume-and-test action. Review the question, expected answer, and answer timeout under IQ test, then save. Each independent test makes a model request.
 
-在“触发机制”开启“监听 PostModelRequest”，在“事件处理”启用“服务故障 / 限流”，选择“递增间隔测试并恢复 Goal”。在“智商测试”核对题目、预期答案和答题等待上限后保存。每次独立答题都会产生模型请求。
+在“触发机制”开启“监听 PostModelRequest”，在“事件处理”启用“网络断连”或“服务故障 / 限流”，选择恢复连通后答题的动作。在“智商测试”核对题目、预期答案和答题等待上限后保存。每次独立答题都会产生模型请求。
 
-After confirming a failed request and a `blocked` Goal, GTAM waits 1 second before the first test. A passing answer triggers a fresh check of the same chat, Goal, and failed turn before recovery. A test with no reply, or another service failure within one base interval after resuming the same Goal, starts the backoff. The first failure waits one base interval, and each subsequent consecutive failure doubles the wait up to 15 minutes. With the default 300-second base interval, retries wait 5, 10, 15, and 15 minutes. The default limit is 3 tests per round, with consecutive-failure timing preserved across rounds and process restarts.
+GTAM waits 1 second after confirming a failed request and a `blocked` Goal, then resumes the original Goal. New model output or a new tool call confirms connectivity before the independent IQ test starts. A connectivity timeout, failed test or rapid service relapse pauses the resumed Goal and schedules the whole sequence again. Service retries wait one base interval after the first failure, then double up to 15 minutes. With the default 300-second base interval, waits are 5, 10, 15 and 15 minutes. Reaching the default 3-attempt round limit schedules another round. Retry timing survives process restarts. Network retries use their configured backoff, with a default maximum of one hour.
 
-确认请求失败且原 Goal 为 `blocked` 后，GTAM 首次等待 1 秒再答题。答题通过后重新核对同一聊天、Goal 和失败轮次，再恢复原 Goal。答题无回复，或同一 Goal 恢复后在一个基础间隔内再次发生服务故障，都会进入递增等待。首次失败等待一个基础间隔，后续每次连续失败将等待翻倍，最长 15 分钟。默认基础间隔为 300 秒，后续依次等待 5、10、15、15 分钟。默认每轮最多答题 3 次，连续失败计时跨轮次及进程重启保留。
+GTAM 在确认请求失败且原 Goal 为 `blocked` 后，首次等待 1 秒，先恢复原 Goal。新模型输出或新工具调用确认连通后，再开始独立答题。连通超时、答题未通过或服务很快再次失败时，暂停本次恢复的 Goal，定时重试整个流程。服务故障首次失败等待一个基础间隔，之后连续失败将等待翻倍，最长 15 分钟。默认基础间隔为 300 秒，后续依次等待 5、10、15、15 分钟。达到默认每轮 3 次的上限后继续安排下一轮，重试计时跨进程重启保留。网络类别采用其配置的退避参数，默认最长等待一小时。
 
-Structured HTTP 429 and 500–599 statuses belong to the service/rate-limit category, so 502 and 503 share the same consecutive-failure counter. Version 1.5.0 also recognizes common text-only 503 request errors. Text-only errors containing `HTTP 502` or `502 Bad Gateway` need matching text configured in that category. Stop hooks match the last assistant reply, while PostModelRequest hooks inspect failed requests. Periodic scans also check recent failures.
+HTTP 429 and 500–599 statuses use service/rate-limit handling, including common request-error text such as `HTTP 502` and `503 Service Unavailable`. Network handling includes HTTP 408, `stream disconnected before completion`, and 401/403 errors with an unclear cause. Explicit invalid keys, permission failures and exhausted balance or quota require user action and only notify. A 429 with `insufficient_quota` uses the quota category. Stop hooks match configured rules against the last assistant reply. PostModelRequest hooks and periodic scans also inspect failed-request evidence.
 
-结构化 HTTP 429、500～599 状态码均归入“服务故障 / 限流”，502 与 503 共用连续失败计数。1.5.0 还会识别常见的纯文字 503 请求错误。仅含 `HTTP 502` 或 `502 Bad Gateway` 的纯文字错误，需要在该类别配置匹配文本。Stop Hook 匹配最后一条助手回复，PostModelRequest Hook 检查失败请求，定时扫描也会补查最近的失败。
+HTTP 429、500～599 归入服务故障或限流，也识别 `HTTP 502`、`503 Service Unavailable` 等常见请求错误文字。网络类别覆盖 HTTP 408、`stream disconnected before completion` 和原因不明确的 401/403。明确的密钥失效、权限不足、余额或配额耗尽仅通知用户处理。429 携带 `insufficient_quota` 时归入配额类别。Stop Hook 根据配置规则匹配最后一条助手回复，PostModelRequest Hook 和定时扫描也检查失败请求证据。
+
+For `stream disconnected before completion` without a more specific error code, enable **Network disconnection**. GTAM recognizes this request error automatically. To also match shorter messages or Stop replies, add `["stream disconnected"]` once in that category. The first matching category controls handling, even when disabled.
+
+遇到没有更具体错误码的 `stream disconnected before completion`，开启**网络断连**即可自动识别该请求错误。要同时匹配较短的报错或 Stop 收到的助手回复，在网络断连里填写一次 `["stream disconnected"]` 即可。GTAM 按首个命中类别处理，该类关闭时就停止处理。
 
 Native control has priority. When the native route confirms that a command was never sent, an available unlocked desktop can provide a UI fallback. An unknown send result is reconciled before another attempt. Locked-screen control requires a working native route.
 
@@ -118,11 +122,37 @@ An older `model_test_creation_unknown` record allows subsequent IQ-test requests
 
 历史的 `model_test_creation_unknown` 记录允许后续智商测试请求继续执行。同一 Goal 在下一轮扫描时先尝试找回原测试，创建结果仍无法确认时启动新一次测试。已有精确会话 ID 的测试继续使用原会话。答题通过后还需复核原 Goal、预算、累计进度和压缩结果，才会恢复 Goal。
 
+A wrong answer, missing reply, failed test turn or test timeout can be retried on the next scan after compaction. A separate failure to delete the temporary test chat preserves that chat and its audit while allowing a later test attempt.
+
+压缩后的答题错误、无回复、测试轮次失败或超时可在下一次扫描重新尝试。临时测试聊天删除失败时保留聊天及审计记录，后续测试仍可继续。
+
 ### Windows notifications in 1.6.0 / 1.6.0 Windows 通知
 
 GTAM 1.6.0 uses its own Windows notification identity. Under Triggers → Notifications, set the auto-dismiss time to 1–60 seconds, with a default of 3 seconds. Check the GTAM sender under Windows Settings → System → Notifications to enable its notifications and banners. Recovery results remain available through `查看恢复状态.cmd` and the project's `Goal恢复失败记录.md` after the banner disappears.
 
 GTAM 1.6.0 使用独立的 Windows 通知身份。在“触发机制 → 通知”中设置自动消失时间，可选 1–60 秒，默认 3 秒。可在 Windows“设置 → 系统 → 通知”中找到 GTAM，开启它的通知与横幅。横幅消失后，恢复结果仍可通过 `查看恢复状态.cmd` 和项目内的 `Goal恢复失败记录.md` 查看。
+
+### Per-chat event history in 1.8.0 / 1.8.0 会话右栏事件记录
+
+In the chat's right-hand panel, add a tab and select **Open → GTAM test results**. One table combines Hook and IQ test records in three columns, Event, Time and Result. The newest ten events appear first, and earlier events expand below. IQ results include the actual answer, such as “Answer 21: Passed”. Missing replies and invalid tests appear as Incomplete. Time uses the system time zone and records when the test or Hook finishes, including a failed attempt. Hook event labels show captured error codes or names, such as `503` or `rate_limit_exceeded`. Hover over a Hook row to see its original Hook name. Requests without a recognized code use the “Model request” label. Hook completion history starts after installing 1.8.0.
+
+在会话右栏新增标签页，点击 **Open → GTAM 测试记录**。Hook 与智商测试合并在一张表中，三列统一为“事件、时间、结果”。默认倒序显示最近十条，更早记录可展开。智商测试显示实际答案，例如“答案 21：通过”，无回复和无效测试显示为未完成。时间采用系统时区，记录测试或 Hook 本次处理结束的时刻，失败时也记录判定失败的时间。Hook 事件优先显示捕获的错误码或名称，例如 `503`、`rate_limit_exceeded`，悬浮可查看原始 Hook 名称。没有识别到错误码的模型请求显示为“模型请求”。Hook 完成历史从安装 1.8.0 后开始记录。
+
+Starting in 1.8.1, a new Hook record identifies a disabled category, for example “Network disconnection disabled”. If a rule matches but recovery conditions are unmet, the result says so. Older entries keep their original status.
+
+从 1.8.1 起，命中已关闭的类别时，新的 Hook 记录会标明类别名称，例如“网络断连已关闭”。规则命中但恢复条件不足时显示“已匹配，未满足恢复条件”。历史记录保留原有状态。
+
+The panel refreshes local history every three seconds while visible and keeps older events expanded during refresh. Select the same entry to reopen a closed tab. Codex supplies the current `threadId`, and history remains on disk across restarts and upgrades. Opening the panel reads local records without making a model request. The first recorded test also opens `GTAM-test-results.md` in the chat's right-side file panel. The file uses the same combined history and is updated by subsequent tests and Hook completions.
+
+面板可见时每三秒读取最新本地记录，刷新时保留较早记录的展开状态，关闭后可点击同一入口重开。Codex 提供当前 `threadId`，记录跨重启及升级保留。打开面板直接读取本地记录，无需模型请求。首次有测试记录时，也会在对应会话右侧文件面板打开 `GTAM-test-results.md`，文件采用相同的合并记录，后续测试和 Hook 处理完成时更新文件。
+
+The Open entry screenshot comes from the Codex desktop acceptance chat. The event-history screenshot shows the current MCP App running in Edge with an isolated test host and sample events.
+
+Open 入口截图来自 Codex 桌面验收会话。事件记录截图来自 Edge 中运行的当前 MCP App，使用隔离测试宿主与样本事件。
+
+![Open entry / Open 区域入口](packaging/screenshots/test-results-open.png)
+
+![Combined event history / 合并事件记录](packaging/screenshots/event-results-panel.png)
 
 ### Settings, upgrades, and removal / 设置、升级与卸载
 
@@ -153,9 +183,9 @@ Double-click the BAT build script. It reads the version from `.codex-plugin/plug
 
 [打开 BAT 构建脚本](scripts/生成安装器.bat)
 
-The output is saved under `dist/release/GTAM-1.6.0-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
+The output is saved under `dist/release/GTAM-1.8.1-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
 
-成品保存在 `dist/release/GTAM-1.6.0-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
+成品保存在 `dist/release/GTAM-1.8.1-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
 
 ```powershell
 python -X utf8 scripts/build-installer.py --release
@@ -189,9 +219,9 @@ node bin/settings.cjs
 <!-- readme:configuration -->
 ## Configuration / 配置
 
-Distribution defaults come from `config.defaults.json`. Periodic scans and running-Goal IQ inspection are enabled by default. Stop and PostModelRequest hooks, network recovery, and service-error recovery must be enabled as needed. Trigger texts start empty. The mandatory test before recovery uses the built-in question and expected answer, which can be edited in settings.
+Distribution defaults come from `config.defaults.json`. Periodic scans and running-Goal IQ inspection are enabled by default. Stop and PostModelRequest hooks, network recovery, and service-error recovery must be enabled as needed. Trigger texts start empty. The independent test uses the built-in question and expected answer, which can be edited in settings. Context recovery tests after compaction. Network and service recovery test after resuming the Goal and confirming connectivity.
 
-分发默认值来自 `config.defaults.json`。定时扫描和运行中 Goal 的智商巡检默认开启。Stop、PostModelRequest Hook、网络恢复及服务故障恢复按需启用，各类触发文本初始为空。恢复前的必经测试使用内置题目和预期答案，可在设置中修改。
+分发默认值来自 `config.defaults.json`。定时扫描和运行中 Goal 的智商巡检默认开启。Stop、PostModelRequest Hook、网络恢复及服务故障恢复按需启用，各类触发文本初始为空。独立答题使用内置题目和预期答案，可在设置中修改。上下文恢复在压缩后答题，网络及服务恢复在恢复 Goal 并确认连通后答题。
 
 | Field / 字段 | Type / 类型 | Default / 默认值 | Purpose / 用途 |
 | --- | --- | --- | --- |
@@ -201,8 +231,8 @@ Distribution defaults come from `config.defaults.json`. Periodic scans and runni
 | `notificationDurationSeconds` | integer | `3` | Notification auto-dismiss time, 1–60 seconds<br>通知自动消失时间，1–60 秒 |
 | `waitForIdleSeconds` | number | `30` | Shared maximum wait for a chat to become idle<br>各类共用的会话空闲等待上限，单位秒 |
 | `matchMode` / `caseSensitive` / `triggerPatterns` | string / boolean / string[] | `contains` / `false` / `[]` | Legacy context-matching fields, supports `regex`<br>上下文匹配兼容字段，支持 `regex` |
-| `goalTest.question` / `goalTest.expectedAnswer` | string / string | Built-in question / `21`<br>内置题目 / `21` | Required recovery test, expected answer stays local<br>恢复前必经测试，预期答案只用于本机校验 |
-| `goalTest.timeoutSeconds` | number | `300` | Answer timeout in seconds<br>答题等待上限，单位秒 |
+| `goalTest.question` / `goalTest.expectedAnswer` | string / string | Built-in question / `21`<br>内置题目 / `21` | Independent test, expected answer stays local<br>独立答题，预期答案只用于本机校验 |
+| `goalTest.timeoutSeconds` | number | `300` | Answer and model-connectivity observation timeouts, in seconds<br>答题及模型连通观察的等待上限，单位秒 |
 | `settingsUi.language` | string | `auto` | System language or `zh-CN`, `zh-TW`, `en-US`<br>跟随系统，或指定简体中文、繁體中文、英文 |
 | `settingsUi.popupEntryEnabled` / `settingsUi.nativeSettingsEnabled` | boolean / boolean | `true` / `false` | Popup entry and expanded native fields<br>弹窗入口与展开原生详细字段 |
 | `compactObservationSeconds` | number | `30` | Minimum observation after Compact starts, in seconds<br>压缩启动后的最短观察时间，单位秒 |
@@ -256,7 +286,7 @@ GTAM/
 | `.codex-plugin/` | Plugin manifest<br>插件清单 |
 | `bin/`, `hooks/` | Agent, hooks, scan and settings entry points<br>Agent、Hook、扫描与设置入口 |
 | `lib/` | Recovery, testing, configuration and records<br>恢复、测试、配置与记录逻辑 |
-| `locales/`, `ui/` | Language catalogs and TypeScript settings UI<br>语言包及 TypeScript 设置界面 |
+| `locales/`, `ui/` | Language catalogs, TypeScript settings UI and the MCP App test-results panel<br>语言包、TypeScript 设置界面及 MCP App 测试记录面板 |
 | `windows/` | Windows native operations<br>Windows 原生操作 |
 | `scripts/`, `packaging/` | Build, installation, upgrades and process management<br>构建、安装、升级及进程管理 |
 | `tests/` | Regression tests and isolated acceptance<br>回归与隔离验收 |

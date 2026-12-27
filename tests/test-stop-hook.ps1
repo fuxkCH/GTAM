@@ -7,6 +7,8 @@ $hookSpec = Get-Content -LiteralPath (Join-Path $pluginRoot 'hooks\hooks.json') 
 $shellCommand = Join-Path $tempRoot 'invoke-manifest-command.ps1'
 $config = Get-Content -LiteralPath (Join-Path $pluginRoot 'config.defaults.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $config.triggerPatterns = @('TEST_COMPACT_9F21')
+$config.stopHookEnabled = $true
+$config.postModelRequestHookEnabled = $true
 function Save-Config { [System.IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 6), (New-Object System.Text.UTF8Encoding($false))) }
 function Invoke-Test($Payload, [string]$Event = 'Stop') {
     [System.IO.File]::WriteAllText($shellCommand, $hookSpec.hooks.$Event[0].hooks[0].commandWindows, (New-Object System.Text.UTF8Encoding($false)))
@@ -75,7 +77,7 @@ try {
     $config.exceptionPolicies.auth.enabled = $false
     Save-Config
     $failed.error.message = 'TEST_COMPACT_9F21'
-    if ((Invoke-Test $failed 'PostModelRequest').status -ne 'no_match') { throw 'Disabled stronger auth event fell through to context' }
+    if ((Invoke-Test $failed 'PostModelRequest').status -ne 'auth_disabled') { throw 'Disabled stronger auth event was not identified' }
     $config.exceptionPolicies.network.enabled = $true
     Save-Config
     $failed.error = @{ code = 'ECONNRESET'; message = 'Connection lost' }

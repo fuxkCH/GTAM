@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTAM</title>
+<style>
+ :root{color-scheme:light dark;font-family:var(--font-sans,system-ui,sans-serif);font-size:13px;color:var(--color-text-primary,light-dark(#202124,#ececec));background:var(--color-background-primary,light-dark(#fff,#202123))}
+ body{margin:0;padding:16px}
+ #zone,#status{color:var(--color-text-secondary,light-dark(#65686c,#a6a8ad));margin:0 0 12px;line-height:1.5}
+ [hidden]{display:none!important}
+ table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left;font-variant-numeric:tabular-nums}
+ th,td{padding:10px 8px;border-bottom:1px solid var(--color-border-secondary,light-dark(#e5e7eb,#383b40));overflow-wrap:anywhere;vertical-align:top;line-height:1.5}
+ th:first-child{width:25%}
+ th:nth-child(2){width:38%}
+ th{position:sticky;top:0;background:var(--color-background-primary,light-dark(#fff,#202123));font-weight:600}
+ td:last-child{font-weight:500}
+ tr[data-outcome=passed] td:last-child{color:light-dark(#187340,#83d9a6)}
+ tr[data-outcome=failed] td:last-child{color:light-dark(#b42318,#fda29b)}
+ details{margin-top:12px}
+ summary{cursor:pointer;color:var(--color-text-secondary,light-dark(#65686c,#a6a8ad));padding:8px 0}
+ @media(max-width:340px){body{padding:10px}th,td{padding:9px 4px}}
+</style>
+</head>
+<body>
+<p id="zone" hidden></p>
+<p id="status" role="status" aria-live="polite"></p>
+<table id="results" hidden>
+ <thead><tr><th id="event" scope="col"></th><th id="time" scope="col"></th><th id="outcome" scope="col"></th></tr></thead>
+ <tbody></tbody>
+</table>
+<details id="older" hidden>
+ <summary></summary>
+ <table><thead><tr><th scope="col"></th><th scope="col"></th><th scope="col"></th></tr></thead><tbody></tbody></table>
+</details>
+<script>
+ 'use strict';
+ const labels=/* GTAM_LABELS */ {};
+ // Refresh local history every three seconds while the panel is visible.
+ const refreshIntervalMs=3000;
+ const requestTimeoutMs=15000;
+ const pending=new Map();
+ const status=document.querySelector('#status');
+ let sequence=0,refreshTimer,busy=false,initialized=false,closed=false;
+ status.textContent=labels.loading;
+
+ function send(message){window.parent.postMessage({jsonrpc:'2.0',...message},'*');}
+ function request(method,params){
+  const id=++sequence;
+  return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{pending.delete(id);reject(new Error('request_timeout'));},requestTimeoutMs);
+   pending.set(id,{resolve,reject,timer});
+   send({id,method,params});
+  });
+ }
+ function render(data){
+  if(!data||!Array.isArray(data.history))throw new Error('invalid_test_results');
+  document.documentElement.lang=data.language;
+  document.title=data.title;
+  const zone=document.querySelector('#zone');
+  zone.textContent=data.zone;zone.hidden=false;
+  const headings=[data.eventHeading,data.timeHeading,data.outcomeHeading];
+  for(const table of document.querySelectorAll('table')){
+   table.querySelectorAll('th').forEach((cell,index)=>cell.textContent=headings[index]);
+  }
+  renderRows(document.querySelector('#results tbody'),data.history.slice(0,data.recentLimit));
+  const older=document.querySelector('#older'),remaining=data.history.slice(data.recentLimit);
+  older.hidden=!remaining.length;
+  older.querySelector('summary').textContent=data.olderLabel.replace('{count}',remaining.length);
+  renderRows(older.querySelector('tbody'),remaining);
+  document.querySelector('#results').hidden=!data.history.length;
+  status.textContent=data.history.length?'':data.empty;
+  status.hidden=!!data.history.length;
+ }
+ function renderRows(body,history){
+  const rows=document.createDocumentFragment();
+  for(const row of history){
+   const element=document.createElement('tr');element.dataset.outcome=row.outcome;
+   if(row.hook)element.title=row.hook;
+   for(const value of [row.event,row.time,row.result]){
+    const cell=document.createElement('td');cell.textContent=value; element.append(cell);
+   }
+   rows.append(element);
+  }
+  body.replaceChildren(rows);
+ }
+ function applyContext(context){
+  if(context?.theme)document.documentElement.style.colorScheme=context.theme;
+  for(const [name,value] of Object.entries(context?.styles?.variables||{})){
+   document.documentElement.style.setProperty(name,value);
+  }
+ }
+ async function refresh(){
+  if(busy||closed||document.hidden||!initialized)return;
+  busy=true;
+  try{
+   const result=await request('tools/call',{name:'gtam_test_results_view',arguments:{}});
+   if(result.isError)throw new Error('test_results_read_failed');
+   render(result.structuredContent);
+  }catch{
+   status.hidden=false;status.textContent=labels.failed;
+  }finally{
+   busy=false;
+   if(!closed)refreshTimer=setTimeout(refresh,refreshIntervalMs);
+  }
+ }
+ window.addEventListener('message',event=>{
+  if(event.source!==window.parent||event.data?.jsonrpc!=='2.0')return;
+  const message=event.data,entry=pending.get(message.id);
+  if(entry){
+   clearTimeout(entry.timer);pending.delete(message.id);
+   if(message.error)entry.reject(new Error(message.error.message));
+   else entry.resolve(message.result);
+   return;
+  }
+  if(message.method==='ui/notifications/tool-result'){
+   try{if(!message.params?.isError)render(message.params.structuredContent);}catch{}
+  }
+  if(message.method==='ui/notifications/host-context-changed')applyContext(message.params);
+ });
+ document.addEventListener('visibilitychange',()=>{
+  clearTimeout(refreshTimer);
+  if(!document.hidden)refresh();
+ });
+ window.addEventListener('pagehide',()=>{
+  closed=true;clearTimeout(refreshTimer);
+  for(const entry of pending.values()){clearTimeout(entry.timer);entry.reject(new Error('panel_closed'));}
+  pending.clear();
+ });
+ request('ui/initialize',{appInfo:{name:'GTAM test results',version:'1.0.0'},appCapabilities:{},protocolVersion:'2026-01-26'}).then(result=>{
+  applyContext(result.hostContext);
+  send({method:'ui/notifications/initialized'});
+  initialized=true;
+  refresh();
+ }).catch(()=>{status.textContent=labels.failed;});
+</script>
+</body>
+</html>

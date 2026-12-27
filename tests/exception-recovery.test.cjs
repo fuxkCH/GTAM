@@ -20,7 +20,7 @@ test('serialized request errors match their structured code with empty text rule
 });
 test('all four event categories use the effective policy and one bounded text classification',t=>{
  const f=fixture(t,{auth:{enabled:true},network:{enabled:true,triggerPatterns:['network disconnected']},service:{enabled:true,triggerPatterns:['service unavailable']}});
- for(const [error,type,action] of [[{message:f.settings.triggerPatterns[0]},'context','compact_iq'],[{code:'ECONNRESET',message:'network disconnected'},'network','backoff_iq'],[{httpStatus:503,message:'service unavailable'},'service','fixed_iq'],[{httpStatus:403,message:'network disconnected'},'auth','notify']]){f.snapshot.turns[0].error=error;const candidate=classify(f.snapshot,f.goal,f.settings);assert.equal(candidate?.exception.type,type);assert.equal(candidate.exception.action,action);}
+ for(const [error,type,action] of [[{message:f.settings.triggerPatterns[0]},'context','compact_iq'],[{code:'ECONNRESET',message:'network disconnected'},'network','backoff_iq'],[{httpStatus:503,message:'service unavailable'},'service','fixed_iq'],[{httpStatus:403,code:'permission_denied'},'auth','notify']]){f.snapshot.turns[0].error=error;const candidate=classify(f.snapshot,f.goal,f.settings);assert.equal(candidate?.exception.type,type);assert.equal(candidate.exception.action,action);}
 });
 test('disabled stronger policy and a failed matcher cannot fall through to context recovery',async t=>{
  const f=fixture(t);f.snapshot.turns[0].error.message=f.settings.triggerPatterns[0];assert.equal((await f.engine.scanOne('source')).status,'no_match');assert.deepEqual(f.calls,[]);
@@ -302,4 +302,62 @@ test('service 503 accepts structured and HTTP error formats only from failed req
  }
  f.snapshot.turns[0].error=null;f.snapshot.turns[0].items=[{type:'agentMessage',text:'HTTP 503'}];
  assert.equal(classify(f.snapshot,f.goal,f.settings),null);
+});
+
+test('stream disconnection and common HTTP failures are recognized from the request error with empty rules',t=>{
+ const f=fixture(t,{network:{enabled:true},service:{enabled:true}});
+ for(const [error,type] of [
+  ['stream disconnected before completion','network'],
+  [{message:'Stream disconnected before completion: error sending request for url (https://example.invalid/responses)'},'network'],
+  [{error:{message:'stream disconnected before completion'}},'network'],
+  [{message:'connection reset by peer'},'network'],
+  [{httpStatus:408},'network'],
+  ['HTTP 502','service'],['502 Bad Gateway','service'],['HTTP 429 Too Many Requests','service'],['504 Gateway Timeout','service']
+ ]){
+  f.snapshot.turns[0].error=error;
+  assert.equal(classify(f.snapshot,f.goal,f.settings)?.exception.type,type,JSON.stringify(error));
+  assert.equal(hookStatus({hook_event_name:'PostModelRequest',session_id:'source',turn_id:'failure',status:'failed',error},f.settings),'matched');
+ }
+ f.snapshot.turns[0].error=null;f.snapshot.turns[0].items=[{type:'agentMessage',text:'stream disconnected before completion'}];
+ assert.equal(classify(f.snapshot,f.goal,f.settings),null);
+});
+
+test('one network text rule covers short stream failures and Stop replies while explicit HTTP status keeps priority',t=>{
+ const f=fixture(t,{network:{enabled:true,triggerPatterns:['stream disconnected']},service:{enabled:true}});
+ const text='stream disconnected';
+ const request={session_id:'source',turn_id:'failure',hook_event_name:'PostModelRequest',status:'failed',error:text};
+ assert.equal(hookStatus(request,f.settings),'matched');
+ assert.equal(hookStatus({session_id:'source',hook_event_name:'Stop',last_assistant_message:text},f.settings),'matched');
+ f.snapshot.turns[0].error={message:text};
+ assert.equal(classify(f.snapshot,f.goal,f.settings).exception.type,'network');
+ f.snapshot.turns[0].error={message:text+' before completion',httpStatus:503};
+ assert.equal(classify(f.snapshot,f.goal,f.settings).exception.type,'service');
+});
+
+test('ambiguous 401 and 403 retry as network failures while explicit authentication and quota failures remain distinct',t=>{
+ const f=fixture(t,{auth:{enabled:true},network:{enabled:true},service:{enabled:true}});
+ for(const error of [{httpStatus:401},{httpStatus:403},'HTTP 401 Unauthorized','403 Forbidden']){
+  f.snapshot.turns[0].error=error;assert.equal(classify(f.snapshot,f.goal,f.settings)?.exception.type,'network',JSON.stringify(error));
+ }
+ for(const error of [
+  {httpStatus:401,code:'invalid_api_key'},
+  {httpStatus:403,code:'permission_denied'},
+  {httpStatus:429,code:'insufficient_quota'},
+  {httpStatus:403,message:'Your account does not have access to this model'},
+  'HTTP 401: Invalid API key provided',
+  'HTTP 403: insufficient quota',
+  {httpStatus:403,error:{message:'余额不足'}}
+ ]){
+  f.snapshot.turns[0].error=error;const event=classify(f.snapshot,f.goal,f.settings)?.exception;
+  assert.equal(event?.type,'auth',JSON.stringify(error));assert.equal(event.action,'notify');
+ }
+ f.snapshot.turns[0].error={httpStatus:429,message:'Too many requests'};
+ assert.equal(classify(f.snapshot,f.goal,f.settings)?.exception.type,'service');
+});
+
+test('explicit auth failures notify without tests or retries even with the old saved action',async t=>{
+ const f=fixture(t,{auth:{enabled:true,action:'iq_resume'}});
+ assert.equal(f.settings.exceptionPolicies.auth.action,'notify');
+ assert.equal((await f.engine.scanOne('source')).status,'notified');
+ assert.equal((await f.engine.scanOne('source')).status,'duplicate');assert.deepEqual(f.calls,[]);
 });

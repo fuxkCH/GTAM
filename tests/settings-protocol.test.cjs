@@ -18,6 +18,63 @@ test('MCP advertises native plugin settings with the documented capability and t
  assert.equal(listed[0].name,'compact_trigger_status');assert.ok(!JSON.stringify(listed).includes('expected-only-here'));
  const packet=(await f.request('tools/call',{name:cap.readTool,arguments:{}})).result.structuredContent;assert.deepEqual(Object.keys(packet.schema.properties).sort(),['nativeSettingsEnabled','popupEntryEnabled']);assert.deepEqual(Object.keys(packet.values).sort(),['nativeSettingsEnabled','popupEntryEnabled']);assert.equal(packet.values.nativeSettingsEnabled,false);assert.equal(packet.values.popupEntryEnabled,true);assert.ok(Array.isArray(packet.layout));assert.ok(packet.layout.length>0);assert.equal(Object.hasOwn(packet,'version'),false);assert.deepEqual(Object.keys(packet.schema),['type','properties','required']);
 });
+test('MCP exposes the right-panel results tool and rejects an unspecified target before opening',async t=>{
+ const f=await fixture(t),tools=(await f.request('tools/list',{})).result.tools;
+ const tool=tools.find(row=>row.name==='gtam_test_results_open');assert.ok(tool);assert.deepEqual(tool.inputSchema.required,['threadId']);
+ const result=(await f.request('tools/call',{name:tool.name,arguments:{}})).result;
+ assert.equal(result.isError,true);assert.match(result.content[0].text,/test_results_thread_required/u);
+ assert.equal(fs.existsSync(path.join(f.root,'test-results')),false);
+});
+
+test('Open advertises an app-only thread entrypoint backed by a readable MCP App resource',async t=>{
+ const f=await fixture(t),tools=(await f.request('tools/list',{})).result.tools;
+ const tool=tools.find(row=>row.name==='gtam_test_results_view');assert.ok(tool);
+ assert.deepEqual(tool._meta['openai/ui'].entrypoints,[{type:'thread'}]);
+ assert.deepEqual(tool._meta.ui.visibility,['app']);
+ assert.equal(tool.annotations.readOnlyHint,true);
+ assert.deepEqual(tool.inputSchema,{type:'object',properties:{},additionalProperties:false});
+ assert.deepEqual(f.initialized.result.capabilities.resources,{});
+ const resources=(await f.request('resources/list',{})).result.resources;
+ assert.equal(resources.length,1);assert.equal(resources[0].uri,tool._meta.ui.resourceUri);
+ const response=(await f.request('resources/read',{uri:resources[0].uri})).result;
+ assert.equal(response.contents[0].mimeType,'text/html;profile=mcp-app');
+ assert.match(response.contents[0].text,/ui\/initialize/u);
+ assert.match(response.contents[0].text,/ui\/notifications\/initialized/u);
+ assert.ok(!response.contents[0].text.includes('expected-only-here'));
+ assert.equal((await f.request('resources/read',{uri:'file:///private'})).error.code,-32602);
+});
+
+test('Open reads only its host thread and refreshes after reopening without creating a Goal or a test',async t=>{
+ const f=await fixture(t),{appendRecord}=require('../lib/test-records.cjs');
+ const record=(sourceThreadId,threadId,passed,validity='valid')=>appendRecord({type:'test',sourceThreadId,threadId,finishedAt:'2026-12-07T02:04:06Z',result:{passed,validity,answer:'private-answer',proofHash:threadId}},f.root);
+ record('source','test-1',true);record('other','test-2',false);
+ const call=meta=>f.request('tools/call',{name:'gtam_test_results_view',arguments:{},_meta:meta});
+ const first=(await call({threadId:'source',thread_id:'source'})).result;
+ assert.ok(!first.isError);assert.equal(first.structuredContent.rows.length,1);
+ assert.equal(first.structuredContent.rows[0].outcome,'passed');
+ assert.match(first.structuredContent.history[0].result,/private-answer/u);
+ assert.ok(!JSON.stringify(first).includes('expected-only-here'));
+ const other=(await call({thread_id:'other'})).result.structuredContent;
+ assert.equal(other.rows.length,1);assert.equal(other.rows[0].outcome,'failed');
+ assert.deepEqual((await call({threadId:'empty'})).result.structuredContent.rows,[]);
+ record('source','test-3',false,'invalid');
+ const reopened=(await call({threadId:'source'})).result.structuredContent;
+ assert.equal(reopened.rows.length,2);assert.equal(reopened.rows[1].outcome,'incomplete');
+ assert.equal(fs.existsSync(path.join(f.root,'goals_1.sqlite')),false);
+ assert.equal(fs.existsSync(path.join(f.root,'tasks')),false);
+ assert.equal(fs.existsSync(path.join(f.root,'test-results')),false);
+});
+
+test('Open requires a consistent host thread and rejects an explicit replacement target',async t=>{
+ const f=await fixture(t);
+ for(const meta of [undefined,{}, {threadId:''},{threadId:'source',thread_id:'other'}]){
+  const response=(await f.request('tools/call',{name:'gtam_test_results_view',arguments:{},_meta:meta})).result;
+  assert.equal(response.isError,true);
+ }
+ const response=(await f.request('tools/call',{name:'gtam_test_results_view',arguments:{threadId:'other'},_meta:{threadId:'source'}})).result;
+ assert.equal(response.isError,true);
+ assert.equal(fs.existsSync(path.join(f.root,'test-results')),false);
+});
 test('native settings exposes the reviewed groups and per-event handling fields',async t=>{
  const f=await fixture(t,{enabled:false,settingsUi:{nativeSettingsEnabled:true},goalTest:{question:'Independent question',expectedAnswer:'expected-only-here'}}),cap=f.initialized.result.capabilities.experimental?.['openai/settings'],listed=(await f.request('tools/list',{})).result.tools,popupTool=listed.find(row=>row.name==='gtam_settings_open_popup');
  const packet=(await f.request('tools/call',{name:cap.readTool,arguments:{}})).result.structuredContent;
