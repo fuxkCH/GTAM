@@ -60,19 +60,19 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 <!-- readme:quick-start -->
 ## Installation and use / 安装与使用
 
-GTAM 1.9.0 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
+GTAM 1.9.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
 
-GTAM 1.9.0 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
+GTAM 1.9.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
 
-[Download GTAM 1.9.0](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.0)
+[Download GTAM 1.9.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.1)
 
-[下载 GTAM 1.9.0](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.0)
+[下载 GTAM 1.9.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.1)
 
 ### Install and connect / 安装与接通
 
-1. Save your work, quit Codex from its application menu, and run `GTAM-1.9.0-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
+1. Save your work, quit Codex from its application menu, and run `GTAM-1.9.1-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
 
-   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.9.0-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
+   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.9.1-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
 
 2. When the installer launches Codex, open Settings → Hooks, review GTAM, and grant Hook trust. Return to the installer and wait for the connection check to finish.
 
@@ -119,6 +119,10 @@ Enable PostModelRequest monitoring under Triggers. Under Event handling, enable 
 GTAM waits 1 second after confirming a failed request and a `blocked` Goal, then resumes the original Goal. New model output or a new tool call confirms connectivity before the independent IQ test starts. A connectivity timeout, failed test or rapid service relapse pauses the resumed Goal and schedules the whole sequence again. Service retries wait one base interval after the first failure, then double up to 15 minutes. With the default 300-second base interval, waits are 5, 10, 15 and 15 minutes. Reaching the default 3-attempt round limit schedules another round. Retry timing survives process restarts. Network retries use their configured backoff, with a default maximum of one hour.
 
 GTAM 在确认请求失败且原 Goal 为 `blocked` 后，首次等待 1 秒，先恢复原 Goal。新模型输出或新工具调用确认连通后，再开始独立答题。连通超时、答题未通过或服务很快再次失败时，暂停本次恢复的 Goal，定时重试整个流程。服务故障首次失败等待一个基础间隔，之后连续失败将等待翻倍，最长 15 分钟。默认基础间隔为 300 秒，后续依次等待 5、10、15、15 分钟。达到默认每轮 3 次的上限后继续安排下一轮，重试计时跨进程重启保留。网络类别采用其配置的退避参数，默认最长等待一小时。
+
+Starting in 1.9.1, changing the model or reasoning level keeps the same Goal's recovery in progress. Network recovery retains retry deadlines and confirmed control receipts, and IQ results from the previous model settings are replaced with a fresh test. An existing network-recovery test is reconciled using its original model settings before the new test starts. Context recovery can also match its recorded failure behind empty interrupted turns after a model change. Periodic scans can resume older network recoveries marked as changed after checking the current Goal, project, failure and control receipts. Completed Goals, manual pauses, changed projects and unknown command results retain their control checks.
+
+从 1.9.1 起，同一 Goal 变更模型或推理档位时，恢复任务继续执行。网络恢复保留重试期限及已确认的控制回执，并按当前模型重新答题；已有网络恢复测试先按原模型设置核对结果，再开始新测试。上下文恢复在模型变化后也能接续空中断轮次之前已记录的故障。定时扫描还可重新核实当前 Goal、项目、故障及控制回执，接续旧版标记为“状态已变化”的网络恢复任务。已完成 Goal、人工暂停、项目变化及发送结果未知继续遵循相应控制检查。
 
 HTTP 429 and 500–599 statuses use service/rate-limit handling, including common request-error text such as `HTTP 502` and `503 Service Unavailable`. Network handling includes HTTP 408, `stream disconnected before completion`, and 401/403 errors with an unclear cause. Explicit invalid keys, permission failures and exhausted balance or quota require user action and only notify. A 429 with `insufficient_quota` uses the quota category. Stop hooks match configured rules against the last assistant reply. PostModelRequest hooks and periodic scans also inspect failed-request evidence.
 
@@ -199,9 +203,9 @@ Double-click the BAT build script. It reads the version from `.codex-plugin/plug
 
 [打开 BAT 构建脚本](scripts/生成安装器.bat)
 
-The output is saved under `dist/release/GTAM-1.9.0-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
+The output is saved under `dist/release/GTAM-1.9.1-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
 
-成品保存在 `dist/release/GTAM-1.9.0-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
+成品保存在 `dist/release/GTAM-1.9.1-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
 
 ```powershell
 python -X utf8 scripts/build-installer.py --release

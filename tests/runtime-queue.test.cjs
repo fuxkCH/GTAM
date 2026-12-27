@@ -31,6 +31,51 @@ test('periodic discovery cannot bypass a persisted future retry deadline',async(
  const file=taskFile(root,id+'\n'+interruptionId);writeTask(file,createTask({jobKind:'exception_recovery',jobKey:id+'\n'+interruptionId,sourceThreadId:id,interruptionId,phase:'waiting_retry',nextAttemptAt:future,wakeOn:'deadline'}));const before=fs.readFileSync(file);
  const result=(await runtime.scan({registerOnly:true})).find(value=>value.id===id);assert.equal(result.status,'waiting_retry');assert.equal(result.nextAttemptAt,future);assert.deepEqual(fs.readFileSync(file),before);
 });
+
+test('periodic discovery requeues a changed network task for the same blocked failure',async()=>{
+ const {normaliseConfig}=require('../lib/config.cjs'),{taskFile,readTask}=require('../lib/task-state.cjs');
+ const id='changed-network',turnId='failed',settings=normaliseConfig({enabled:true,exceptionPolicies:{service:{enabled:true}}}),runtime=createRuntime('caller',settings),calls=[];
+ let now=Date.now();runtime.deps.now=()=>now;
+ state.prepare('INSERT INTO threads VALUES (?,0)').run(id);
+ db.prepare('INSERT INTO thread_goals VALUES (?,?,?,?,?,?,?)').run(id,'original-goal','Original objective','blocked',null,1,1);
+ const snapshot={thread:{id,cwd:root,hostId:'local',model:'fixture',reasoningEffort:'high',status:{type:'systemError'}},turns:[{id:turnId,status:'failed',completedAt:now,error:{httpStatus:503,message:'HTTP 503'},items:[]}]};
+ runtime.app.call=async method=>{assert.equal(method,'list_threads');return {threads:[snapshot.thread]};};
+ runtime.deps.read=async()=>structuredClone(snapshot);runtime.deps.log=()=>{};runtime.deps.report=()=>{};
+ runtime.deps.acquireSessionLease=async()=>({release:async()=>{}});runtime.deps.acquireModelTestLease=async()=>({release:async()=>{}});
+ runtime.deps.validateGoalTestResult=()=>true;
+ runtime.deps.resumeConnectivity=async(source,config,options)=>{calls.push('resume');await options.onCommandAttempt({channel:'native'});db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active',id);snapshot.thread.status.type='active';return {confirmed:true,goalId:'original-goal',channel:'native'};};
+ runtime.deps.goalTest=async()=>{calls.push('test');return {passed:true,lifecycle:'completed'};};
+ assert.equal((await runtime.scan())[0].status,'waiting_retry');now+=1000;
+ db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active',id);
+ assert.equal((await runtime.scan())[0].status,'changed');
+ db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('blocked',id);
+ const file=taskFile(root,id+'\n'+turnId),before=fs.readFileSync(file),jobs=await runtime.scan({registerOnly:true});
+ assert.equal(jobs[0].status,'queued');assert.deepEqual(fs.readFileSync(file),before);assert.deepEqual(calls,[]);
+ assert.equal((await runtime.scan())[0].status,'waiting_retry');now+=1000;
+ assert.equal((await runtime.scan())[0].status,'connectivity_pending');
+ snapshot.turns.unshift({id:'resumed',status:'inProgress',items:[{id:'reply',type:'agentMessage',text:'Continuing'}]});
+ assert.equal((await runtime.scan())[0].status,'recovered');assert.deepEqual(calls,['resume','test']);assert.equal(readTask(file).phase,'resolved');
+});
+for(const field of ['model','reasoningEffort'])test('runtime scans continue network recovery across a '+field+' change during IQ',async()=>{
+ const {normaliseConfig}=require('../lib/config.cjs'),{taskFile,readTask}=require('../lib/task-state.cjs');
+ const id='network-settings-'+field,settings=normaliseConfig({enabled:true,exceptionPolicies:{service:{enabled:true}}}),runtime=createRuntime('caller',settings),calls=[];
+ let now=Date.now();runtime.deps.now=()=>now;
+ state.prepare('INSERT INTO threads VALUES (?,0)').run(id);
+ db.prepare('INSERT INTO thread_goals VALUES (?,?,?,?,?,?,?)').run(id,'goal-'+id,'Original objective','blocked',null,1,1);
+ const snapshot={thread:{id,cwd:root,hostId:'local',model:'fixture',reasoningEffort:'high',status:{type:'systemError'}},turns:[{id:'failed',status:'failed',completedAt:now,error:{httpStatus:503},items:[]}]};
+ runtime.app.call=async method=>{assert.equal(method,'list_threads');return {threads:[snapshot.thread]};};
+ runtime.deps.read=async()=>structuredClone(snapshot);runtime.deps.log=()=>{};runtime.deps.report=()=>{};
+ runtime.deps.acquireSessionLease=async()=>({release:async()=>{}});runtime.deps.acquireModelTestLease=async()=>({release:async()=>{}});
+ runtime.deps.validateGoalTestResult=()=>true;
+ runtime.deps.resumeConnectivity=async(source,config,options)=>{calls.push('resume');await options.onCommandAttempt({channel:'native'});db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active',id);snapshot.thread.status.type='active';return {confirmed:true,goalId:'goal-'+id,channel:'native'};};
+ runtime.deps.goalTest=async source=>{calls.push('test');if(calls.length===2)snapshot.thread[field]='updated';else assert.equal(source.thread[field],'updated');return {passed:true,lifecycle:'completed'};};
+ assert.equal((await runtime.scan())[0].status,'waiting_retry');now+=1000;
+ assert.equal((await runtime.scan())[0].status,'connectivity_pending');
+ snapshot.turns.unshift({id:'resumed',status:'inProgress',items:[{id:'reply',type:'agentMessage',text:'Continuing'}]});
+ assert.equal((await runtime.scan())[0].status,'deferred');
+ assert.equal(readTask(taskFile(root,id+'\nfailed')).phase,'waiting_retry');
+ assert.equal((await runtime.scan())[0].status,'recovered');assert.deepEqual(calls,['resume','test','test']);
+});
 test('a standalone scan registers every candidate before executing its first model test',async()=>{
  const settings={...defaults,enabled:true},runtime=createRuntime('caller',settings),snapshots=new Map();
  runtime.deps.validateGoalTestResult=()=>true;

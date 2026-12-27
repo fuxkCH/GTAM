@@ -38,6 +38,7 @@ test("a late compact failure after the observation still prevents resume while a
 test("a model switch during parallel observation invalidates the original model test",async t=>{
  const f=fixture(t),result=f.engine.scanOne("source");await Promise.race([f.started,result.then(()=>{throw new Error("Test never started");})]);
  f.snapshot.thread.model="changed-model";f.releaseObservation();assert.equal((await result).status,"goal_test_changed");assert.equal(f.goal.status,"blocked");
+ assert.equal((await f.engine.scanOne("source")).status,"recovered");assert.equal(f.calls.filter(call=>call==="test").length,2);assert.equal(f.calls.filter(call=>call==="compact").length,1);
 });
 test("an unconfirmed start never creates a model test or resumes the Goal",async t=>{
  const f=fixture(t);f.deps.observeCompact=async()=>({status:"compact_unconfirmed",reason:"compact_not_started"});

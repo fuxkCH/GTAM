@@ -39,7 +39,12 @@ test('legacy compact attempts are not guessed when multiple empty interruptions 
 test('empty interruptions can be matched to a durable record even without a queued Hook',async t=>{
  const f=fixture(t);fs.unlinkSync(path.join(f.root,'pending',hash('source')+'.json'));assert.equal((await f.engine.scanOne('source')).status,'recovered');assert.deepEqual(f.calls,['compact','test','resume']);
 });
-for(const scenario of ['missing-record','wrong-session','wrong-turn','changed-goal','changed-objective','changed-budget','progress-regressed','changed-model','changed-project','paused-goal','new-content','new-error','missing-items','partial-items','incomplete-history'])test('historical matching protects '+scenario,async t=>{
+for(const field of ['model','reasoningEffort'])test('historical context recovery continues with the current '+field,async t=>{
+ const f=fixture(t);f.current.thread[field]='updated';
+ f.deps.goalTest=async source=>{assert.equal(source.thread[field],'updated');f.calls.push('test');return {passed:true};};
+ assert.equal((await f.engine.recover('source',f.options)).status,'recovered');assert.deepEqual(f.calls,['compact','test','resume']);
+});
+for(const scenario of ['missing-record','wrong-session','wrong-turn','changed-goal','changed-objective','changed-budget','progress-regressed','changed-project','paused-goal','new-content','new-error','missing-items','partial-items','incomplete-history'])test('historical matching protects '+scenario,async t=>{
  const f=fixture(t);
  if(scenario==='missing-record')fs.unlinkSync(f.file);
  else if(scenario==='wrong-session')f.record.id='other';
@@ -48,7 +53,6 @@ for(const scenario of ['missing-record','wrong-session','wrong-turn','changed-go
  else if(scenario==='changed-objective')f.goal.objective='Other objective';
  else if(scenario==='changed-budget')f.goal.token_budget=100;
  else if(scenario==='progress-regressed')f.goal.tokens_used=9;
- else if(scenario==='changed-model')f.current.thread.model='other';
  else if(scenario==='changed-project')f.record.sourceCwd=path.join(f.root,'other');
  else if(scenario==='paused-goal')f.goal.status='paused';
  else if(scenario==='new-content')f.current.turns[1].items=[{type:'userMessage',text:'New work'}];

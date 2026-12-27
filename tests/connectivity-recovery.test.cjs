@@ -117,10 +117,125 @@ test('a previously blocked legacy IQ failure can enter the new recovery flow',as
 });
 
 test('a manual pause or replacement Goal during connectivity observation stops automatic control',async t=>{
- for(const change of ['pause','goal','model','project']){
-  const f=fixture(t);await resume(f);if(change==='pause')f.goal.status='paused';if(change==='goal')f.goal.goal_id='replacement';if(change==='model')f.snapshot.thread.model='other';if(change==='project')f.snapshot.thread.cwd=path.join(f.root,'other');
+ for(const change of ['pause','goal','project']){
+  const f=fixture(t);await resume(f);if(change==='pause')f.goal.status='paused';if(change==='goal')f.goal.goal_id='replacement';if(change==='project')f.snapshot.thread.cwd=path.join(f.root,'other');
   const result=await f.engine().scanOne('source');assert.ok(['changed','goal_changed'].includes(result.status));assert.deepEqual(f.calls,['resume']);
  }
+});
+
+test('a scan re-evaluates the same blocked failure after its old context was superseded',async t=>{
+ const f=fixture(t);await f.engine().scanOne('source');f.advance(1);
+ f.goal.status='active';
+ assert.equal((await f.engine().scanOne('source')).status,'changed');
+ const file=taskFile(f.root,'source\nfailed');assert.equal(readTask(file).phase,'superseded');
+ f.goal.status='blocked';
+ const before=fs.readFileSync(file),job=await f.engine().recover('source',{registerOnly:true,retryGoalTest:true});
+ assert.equal(job.status,'queued');assert.deepEqual(fs.readFileSync(file),before);assert.deepEqual(f.calls,[]);
+ assert.equal((await f.engine().recover('source',job.options)).status,'waiting_retry');
+ f.advance(1);assert.equal((await f.engine().scanOne('source')).status,'connectivity_pending');
+ f.online();assert.equal((await f.engine().scanOne('source')).status,'recovered');assert.deepEqual(f.calls,['resume','test']);
+});
+
+for(const field of ['model','reasoningEffort'])test('a verified GTAM pause survives a '+field+' change and restarts recovery with fresh IQ',async t=>{
+ const f=fixture(t),run=f.deps.goalTest;let failed=true;
+ f.deps.goalTest=async(...args)=>{const result=await run(...args);return failed?{...result,passed:false,reason:'test_answer_incorrect'}:result;};
+ await resume(f);f.online();assert.equal((await f.engine().scanOne('source')).status,'goal_test_failed');
+ f.snapshot.thread[field]='updated';
+ const scheduled=await f.engine().scanOne('source');assert.equal(scheduled.status,'waiting_retry');assert.equal(Date.parse(scheduled.nextAttemptAt),f.now()+300000);
+ assert.equal(readTask(taskFile(f.root,'source\nfailed')).phase,'waiting_retry');
+ f.advance(300);assert.equal((await f.engine().scanOne('source')).status,'connectivity_pending');
+ failed=false;f.online();assert.equal((await f.engine().scanOne('source')).status,'recovered');
+ assert.deepEqual(f.calls,['resume','test','pause','resume','test']);
+});
+
+for(const field of ['model','reasoningEffort']){
+ test('changing '+field+' before network resume keeps its deadline and tests current settings',async t=>{
+  const f=fixture(t),run=f.deps.goalTest;await f.engine().scanOne('source');f.snapshot.thread[field]='updated';
+  f.deps.goalTest=async(source,...args)=>{assert.equal(source.thread[field],'updated');return run(source,...args);};
+  assert.equal((await f.engine().scanOne('source')).status,'waiting_retry');
+  f.advance(1);assert.equal((await f.engine().scanOne('source')).status,'connectivity_pending');
+  f.online();assert.equal((await f.engine().scanOne('source')).status,'recovered');assert.deepEqual(f.calls,['resume','test']);
+ });
+ test('changing '+field+' while connectivity is pending continues without resending resume',async t=>{
+  const f=fixture(t),run=f.deps.goalTest;await resume(f);f.snapshot.thread[field]='updated';
+  f.deps.goalTest=async(source,...args)=>{assert.equal(source.thread[field],'updated');return run(source,...args);};
+  assert.equal((await f.engine().scanOne('source')).status,'connectivity_pending');
+  f.online();assert.equal((await f.engine().scanOne('source')).status,'recovered');assert.deepEqual(f.calls,['resume','test']);
+ });
+ test('changing '+field+' during IQ discards the old result and runs a fresh current-model test',async t=>{
+  const f=fixture(t),run=f.deps.goalTest;let first=true;await resume(f);f.online();
+  f.deps.goalTest=async(source,...args)=>{const result=await run(source,...args);if(first){first=false;f.snapshot.thread[field]='updated';}else assert.equal(source.thread[field],'updated');return result;};
+  const result=await f.engine().scanOne('source');assert.equal(result.status,'deferred');
+  assert.equal(readTask(taskFile(f.root,'source\nfailed')).phase,'waiting_retry');
+  assert.equal((await f.engine().scanOne('source')).status,'recovered');assert.deepEqual(f.calls,['resume','test','test']);
+ });
+}
+
+test('a model change reconciles its pending old-model test before creating the new-model test',async t=>{
+ const f=fixture(t),run=f.deps.goalTest;let attempt=0;await resume(f);f.online();
+ f.deps.goalTest=async(source,config,options)=>{
+  attempt++;assert.equal(source.thread.model,attempt<3?'model':'updated');
+  if(attempt===1){const result=await run(source,config,options);f.snapshot.thread.model='updated';return {...result,passed:false,lifecycle:'timeout_unknown',reason:'test_timeout'};}
+  if(attempt===2){assert.equal(options.existing.threadId,'test-1');f.calls.push('reconcile');return {passed:true,lifecycle:'completed'};}
+  assert.equal(options.existing,undefined);return run(source,config,options);
+ };
+ assert.equal((await f.engine().scanOne('source')).status,'goal_test_running');
+ f.advance(f.settings.uiTimeoutSeconds);
+ assert.equal((await f.engine().scanOne('source')).status,'deferred');
+ assert.equal((await f.engine().scanOne('source')).status,'recovered');assert.deepEqual(f.calls,['resume','test','reconcile','test']);
+});
+
+for(const pending of [false,true])test('a legacy changed task with a confirmed resume continues '+(pending?'its registered old-model test':'connectivity observation'),async t=>{
+ const f=fixture(t),run=f.deps.goalTest;await resume(f);
+ if(pending){
+  f.online();f.deps.goalTest=async(...args)=>{const result=await run(...args);f.snapshot.thread.model='updated';return {...result,passed:false,lifecycle:'timeout_unknown',reason:'test_timeout'};};
+  await f.engine().scanOne('source');f.deps.goalTest=async(source,settings,options)=>{
+   if(options.existing){assert.equal(source.thread.model,'model');f.calls.push('reconcile');return {passed:true,lifecycle:'completed'};}
+   assert.equal(source.thread.model,'updated');return run(source,settings,options);
+  };
+ }
+ const file=path.join(f.root,'state','connectivity',hash('source')+'.json'),state=JSON.parse(fs.readFileSync(file,'utf8'));
+ writeJson(file,{...state,status:'changed',reason:'exception_recovery_context_changed',nextAttemptAt:null});
+ const task=taskFile(f.root,'source\nfailed');writeTask(task,{...readTask(task),phase:'superseded',lastReason:'exception_recovery_context_changed'});
+ f.snapshot.thread.model='updated';
+ const job=await f.engine().recover('source',{registerOnly:true,retryGoalTest:true});assert.equal(job.status,'queued');
+ assert.equal((await f.engine().recover('source',job.options)).status,pending?'deferred':'connectivity_pending');
+ if(!pending)f.online();
+ assert.equal((await f.engine().scanOne('source')).status,'recovered');
+ assert.equal(f.calls.filter(call=>call==='resume').length,1);
+});
+
+test('re-evaluation rechecks the Goal after the session lease is acquired',async t=>{
+ const f=fixture(t);await f.engine().scanOne('source');f.advance(1);f.goal.status='active';
+ assert.equal((await f.engine().scanOne('source')).status,'changed');f.goal.status='blocked';
+ const job=await f.engine().recover('source',{registerOnly:true,retryGoalTest:true});assert.equal(job.status,'queued');
+ f.deps.acquireSessionLease=async()=>{f.goal.status='paused';return {release:async()=>{}};};
+ assert.equal((await f.engine().recover('source',job.options)).status,'changed');
+ assert.equal(readTask(taskFile(f.root,'source\nfailed')).phase,'superseded');assert.deepEqual(f.calls,[]);
+});
+
+test('a superseded legacy exception record can enter connectivity recovery for the same stopped Goal',async t=>{
+ const f=fixture(t),jobKey='source\nfailed';
+ const goalBefore={goalId:'goal',objectiveHash:hash(f.goal.objective),tokenBudget:100,tokensUsed:10};
+ writeJson(path.join(f.root,'state',hash(jobKey)+'.json'),{id:'source',interruptionId:'failed',status:'changed',reason:'exception_recovery_context_changed',sourceCwd:f.root,sourceModel:'older-model',sourceEffort:'high',exceptionType:'service',goalBefore});
+ writeTask(taskFile(f.root,jobKey),createTask({jobKind:'exception_recovery',jobKey,sourceThreadId:'source',phase:'superseded',lastReason:'exception_recovery_context_changed',goalEvidence:goalBefore}));
+ await resume(f);f.online();assert.equal((await f.engine().scanOne('source')).status,'recovered');
+});
+
+for(const change of ['replacement','complete','manual-pause','project','host','unknown-send','pending-test'])test('context re-evaluation preserves the '+change+' boundary',async t=>{
+ const f=fixture(t);await f.engine().scanOne('source');f.advance(1);f.goal.status='active';
+ assert.equal((await f.engine().scanOne('source')).status,'changed');f.goal.status='blocked';
+ if(change==='replacement')f.goal.goal_id='replacement';
+ if(change==='complete')f.goal.status='complete';
+ if(change==='manual-pause')f.goal.status='paused';
+ if(change==='project')f.snapshot.thread.cwd=path.join(f.root,'another-project');
+ if(change==='host')f.snapshot.thread.hostId='remote';
+ if(['unknown-send','pending-test'].includes(change)){
+  const file=path.join(f.root,'state','connectivity',hash('source')+'.json'),state=JSON.parse(fs.readFileSync(file,'utf8'));
+  writeJson(file,{...state,...(change==='unknown-send'?{resumeDelivery:'unknown'}:{goalTestRunning:{threadId:'pending-test'}})});
+ }
+ const result=await f.engine().scanOne('source');assert.ok(['changed','goal_changed','manual_review','no_match'].includes(result.status));
+ assert.equal(readTask(taskFile(f.root,'source\nfailed')).phase,'superseded');assert.deepEqual(f.calls,[]);
 });
 
 test('an unknown resume is observed after restart and never sent twice without evidence',async t=>{

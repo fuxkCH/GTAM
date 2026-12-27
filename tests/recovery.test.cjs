@@ -218,10 +218,11 @@ test("the Goal is checked again after a successful independent test",async t=>{
   assert.equal((await f.engine.scanOne("chat-1")).status,"goal_changed");
   assert.equal(f.goal.status,"blocked");assert.deepEqual(f.calls,[["compact","chat-1"]]);
 });
-test("a model switch during the independent test prevents resume",async t=>{
-  const f=fixture(t);f.deps.goalTest=async()=>{f.current.thread.model="new-model";return {passed:true};};
+test("a model switch during the independent test schedules a fresh test before resume",async t=>{
+  const f=fixture(t);let attempts=0;f.deps.goalTest=async source=>{if(++attempts===1)f.current.thread.model="new-model";else assert.equal(source.thread.model,"new-model");return {passed:true};};
   assert.equal((await f.engine.scanOne("chat-1")).status,"goal_test_changed");
   assert.equal(f.goal.status,"blocked");
+  assert.equal((await f.engine.scanOne("chat-1")).status,"recovered");assert.equal(attempts,2);
 });
 test("scanner runs on startup then schedules configured interval, without overlapping scans",async()=>{
   const timers=[];let scans=0,now=0;let finish;
