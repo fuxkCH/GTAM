@@ -17,6 +17,7 @@ async function main() {
     const post=mode==="--post-model-request",event=post?"PostModelRequest":"Stop";
     const status=hookStatus(hook,settings,event);
     if(process.env.COMPACT_TRIGGER_DRY_RUN==="1") {writeJson(path.join(dataRoot,"dry-run-result.json"),{status,sessionId:hook.session_id});return;}
+    if(post&&hook.status!=="failed")return;
     hookRecord={threadId:hook.session_id,event,status,errorCode:hookErrorCode(hook,event)};
     const received={at:new Date().toISOString(),sessionId:hook.session_id,turnId:hook.turn_id,event,status,...(post?{requestId:hook.request_id,requestStatus:hook.status}:{})};
     if(!post || hook.status==="failed")writeJson(path.join(dataRoot,post?"post-model-request-last.json":"hook-last.json"),received);

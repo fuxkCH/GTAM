@@ -60,19 +60,19 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 <!-- readme:quick-start -->
 ## Installation and use / 安装与使用
 
-GTAM 1.9.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
+GTAM 1.9.2 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
 
-GTAM 1.9.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
+GTAM 1.9.2 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
 
-[Download GTAM 1.9.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.1)
+[Download GTAM 1.9.2](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.2)
 
-[下载 GTAM 1.9.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.1)
+[下载 GTAM 1.9.2](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.2)
 
 ### Install and connect / 安装与接通
 
-1. Save your work, quit Codex from its application menu, and run `GTAM-1.9.1-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
+1. Save your work, quit Codex from its application menu, and run `GTAM-1.9.2-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
 
-   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.9.1-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
+   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.9.2-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
 
 2. When the installer launches Codex, open Settings → Hooks, review GTAM, and grant Hook trust. Return to the installer and wait for the connection check to finish.
 
@@ -162,6 +162,10 @@ Starting in 1.8.1, a new Hook record identifies a disabled category, for example
 
 从 1.8.1 起，命中已关闭的类别时，新的 Hook 记录会标明类别名称，例如“网络断连已关闭”。规则命中但恢复条件不足时显示“已匹配，未满足恢复条件”。历史记录保留原有状态。
 
+Starting in 1.9.2, only failed `PostModelRequest` events enter Hook history. Successful, cancelled and status-missing requests are filtered before recording. Failed requests retain their rule-matching and processing results.
+
+从 1.9.2 起，仅失败的 `PostModelRequest` 事件进入 Hook 历史。成功、取消及缺少状态的请求在记录前过滤。失败请求继续记录规则匹配与处理结果。
+
 The panel refreshes local history every three seconds while visible and keeps older events expanded during refresh. Select the same entry to reopen a closed tab. Codex supplies the current `threadId`, and history remains on disk across restarts and upgrades. Opening the panel reads local records without making a model request. The first recorded test also opens `GTAM-test-results.md` in the chat's right-side file panel. The file uses the same combined history and is updated by subsequent tests and Hook completions.
 
 面板可见时每三秒读取最新本地记录，刷新时保留较早记录的展开状态，关闭后可点击同一入口重开。Codex 提供当前 `threadId`，记录跨重启及升级保留。打开面板直接读取本地记录，无需模型请求。首次有测试记录时，也会在对应会话右侧文件面板打开 `GTAM-test-results.md`，文件采用相同的合并记录，后续测试和 Hook 处理完成时更新文件。
@@ -203,9 +207,9 @@ Double-click the BAT build script. It reads the version from `.codex-plugin/plug
 
 [打开 BAT 构建脚本](scripts/生成安装器.bat)
 
-The output is saved under `dist/release/GTAM-1.9.1-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
+The output is saved under `dist/release/GTAM-1.9.2-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
 
-成品保存在 `dist/release/GTAM-1.9.1-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
+成品保存在 `dist/release/GTAM-1.9.2-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
 
 ```powershell
 python -X utf8 scripts/build-installer.py --release

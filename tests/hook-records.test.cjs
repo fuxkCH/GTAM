@@ -95,12 +95,33 @@ test('concurrent Hook completion appends retain every complete record',{timeout:
  assert.ok(results.every(result=>result.code===0),JSON.stringify(results));assert.equal(readHookRecords(f.root).length,8);
 });
 
-test('the Windows launcher records successful PostModelRequest completion and dry runs stay isolated',{skip:process.platform!=='win32',timeout:30000},async t=>{
+test('the Windows launcher filters successful PostModelRequest completion and dry runs stay isolated',{skip:process.platform!=='win32',timeout:30000},async t=>{
  const f=fixture(t),payload={session_id:'source',hook_event_name:'PostModelRequest',status:'completed',request_id:'request',error:'private'};
  assert.equal((await run(f,'--post-model-request',payload,{launcher:true})).code,0);
- assert.deepEqual(readHookRecords(f.root).map(row=>[row.event,row.status]),[['PostModelRequest','no_match']]);
+ assert.deepEqual(readHookRecords(f.root),[]);
  assert.equal((await run(f,'--post-model-request',payload,{launcher:true,dryRun:true})).code,0);
- assert.equal(readHookRecords(f.root).length,1);
+ assert.deepEqual(readHookRecords(f.root),[]);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(f.root,'dry-run-result.json'))).status,'no_match');
+});
+
+test('actual request Hooks filter success, cancellation and incomplete payloads before recording',{timeout:30000},async t=>{
+ const f=fixture(t);
+ for(const status of ['completed','cancelled',undefined]){
+  const threadId='source';
+  const result=await run(f,'--post-model-request',{session_id:threadId,turn_id:'turn',status,error:{statusCode:503,message:'unused error'}});
+  assert.equal(result.code,0,result.stderr);
+  assert.deepEqual(readHookRecords(f.root,threadId),[]);
+ }
+ assert.equal(fs.existsSync(path.join(f.root,'context.json')),false);
+ assert.equal(fs.existsSync(path.join(f.root,'post-model-request-last.json')),false);
+});
+
+test('an unmatched failed request retains its rule result',{timeout:15000},async t=>{
+ const f=fixture(t),payload={session_id:'source',turn_id:'turn',status:'failed',error:'unrelated failure'};
+ const result=await run(f,'--post-model-request',payload);
+ assert.equal(result.code,0,result.stderr);
+ assert.equal(readHookRecords(f.root,'source')[0].status,'no_match');
+ assert.equal(fs.existsSync(path.join(f.root,'context.json')),false);
 });
 
 test('a stale Hook worker cannot append completion history',{timeout:20000},async t=>{
