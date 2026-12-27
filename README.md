@@ -60,19 +60,19 @@ GTAM 就是自动接管异常，自动测智商，让 Goal 该停则停，不该
 <!-- readme:quick-start -->
 ## Installation and use / 安装与使用
 
-GTAM 1.8.1 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
+GTAM 1.9.0 requires 64-bit Windows and the Codex desktop application. The installer bundles Node.js 24.24.0 and uses Windows PowerShell. The settings popup uses Microsoft Edge. Download the installer and its SHA-256 file from the Release page.
 
-GTAM 1.8.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
+GTAM 1.9.0 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.js 24.24.0，使用系统自带的 Windows PowerShell，设置弹窗使用 Microsoft Edge。请从 Release 页面下载安装器及其 SHA-256 校验文件。
 
-[Download GTAM 1.8.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.8.1)
+[Download GTAM 1.9.0](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.0)
 
-[下载 GTAM 1.8.1](https://github.com/fuxkCH/GTAM/releases/tag/v1.8.1)
+[下载 GTAM 1.9.0](https://github.com/fuxkCH/GTAM/releases/tag/v1.9.0)
 
 ### Install and connect / 安装与接通
 
-1. Save your work, quit Codex from its application menu, and run `GTAM-1.8.1-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
+1. Save your work, quit Codex from its application menu, and run `GTAM-1.9.0-Setup.exe`. Select the installer language in the upper-right corner and start installation. Existing settings are preserved on reinstall or upgrade.
 
-   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.8.1-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
+   保存工作，从应用菜单退出 Codex，运行 `GTAM-1.9.0-Setup.exe`。在安装器右上角选择语言并开始安装，重装及升级保留已有设置。
 
 2. When the installer launches Codex, open Settings → Hooks, review GTAM, and grant Hook trust. Return to the installer and wait for the connection check to finish.
 
@@ -93,6 +93,22 @@ GTAM 1.8.1 需要 64 位 Windows 和 Codex 桌面应用。安装器内置 Node.j
 Cold-start connection checks allow up to 60 seconds. If Codex replaces its background service during startup, checks retry for up to 15 seconds. After launch-and-check, the installer automatically rechecks chat handoff and AppTools for up to 3 minutes.
 
 冷启动连接检查最多等待 60 秒。若 Codex 在启动时更换后台服务，检查会在 15 秒内重试。“启动并检查”后，安装器会在 3 分钟内自动复查聊天交接和 AppTools。
+
+### Chat scope / 会话范围
+
+Under Triggers → Chat scope, **Handle Goal-mode chats only** is on by default. **Maximum days since a chat stopped** defaults to 30 and accepts a positive integer. The time starts at the end of the chat's last stopped turn. Hooks, startup scans, periodic scans, retries and IQ inspection use the same scope. Existing configurations inherit these defaults, and an explicitly saved off value is preserved.
+
+在“触发机制 → 会话范围”中，**仅处理 Goal 模式会话**默认开启，**最长停止时间（天）**默认 30，接受正整数。从会话最后一次停止的轮次结束时算起，Hook、启动扫描、定时扫描、重试和智商巡检共用这一范围。旧配置自动继承这两个默认值，显式保存的关闭值会保留。
+
+Archived and deleted chats are excluded before processing and checked again before desktop navigation and control commands. Their pending recovery tasks leave the retry queue. An expired task also stops retrying. A later stop in the same chat is evaluated using its own current evidence. If chat metadata is temporarily unavailable, GTAM waits for a later scan.
+
+已归档或删除的会话在处理前跳过，桌面跳转和控制命令前再次核验，对应待处理任务退出重试队列。超龄任务也停止重试，同一会话之后再次停止时，使用新的实际证据重新判断。会话元数据暂时无法读取时，等待后续扫描复核。
+
+![Chat scope settings / 会话范围设置](packaging/screenshots/chat-scope-settings.png)
+
+The screenshot shows the running settings page with an isolated default configuration.
+
+截图来自使用隔离默认配置实际运行的设置页面。
 
 ### Recover from service errors / 服务故障恢复
 
@@ -183,9 +199,9 @@ Double-click the BAT build script. It reads the version from `.codex-plugin/plug
 
 [打开 BAT 构建脚本](scripts/生成安装器.bat)
 
-The output is saved under `dist/release/GTAM-1.8.1-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
+The output is saved under `dist/release/GTAM-1.9.0-windows-x64/`. Repeated builds append `-2`, `-3`, and further suffixes to the output directory. The BAT window shows the actual installer path and checksum. The following command also builds the installer from the repository root.
 
-成品保存在 `dist/release/GTAM-1.8.1-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
+成品保存在 `dist/release/GTAM-1.9.0-windows-x64/` 下。同版本重复构建时，目录依次追加 `-2`、`-3` 等后缀。BAT 窗口显示实际安装器路径及摘要，也可在仓库根目录执行以下命令构建。
 
 ```powershell
 python -X utf8 scripts/build-installer.py --release
@@ -228,6 +244,8 @@ Distribution defaults come from `config.defaults.json`. Periodic scans and runni
 | `enabled` | boolean | `true` | Plugin switch<br>插件总开关 |
 | `stopHookEnabled` / `postModelRequestHookEnabled` | boolean / boolean | `false` / `false` | Stop and failed-request hooks<br>Stop 与失败请求监听 |
 | `scanEnabled` / `scanIntervalSeconds` | boolean / number | `true` / `300` | Startup and periodic scans, interval in seconds<br>启动及定时扫描，间隔单位秒 |
+| `goalModeOnly` | boolean | `true` | Limit processing to current Goal-mode chats<br>仅处理当前 Goal 模式会话 |
+| `maxFailureAgeDays` | integer | `30` | Maximum days since the last stopped turn ended<br>从最后停止轮次结束时起算的最长天数 |
 | `notificationDurationSeconds` | integer | `3` | Notification auto-dismiss time, 1–60 seconds<br>通知自动消失时间，1–60 秒 |
 | `waitForIdleSeconds` | number | `30` | Shared maximum wait for a chat to become idle<br>各类共用的会话空闲等待上限，单位秒 |
 | `matchMode` / `caseSensitive` / `triggerPatterns` | string / boolean / string[] | `contains` / `false` / `[]` | Legacy context-matching fields, supports `regex`<br>上下文匹配兼容字段，支持 `regex` |

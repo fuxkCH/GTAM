@@ -82,3 +82,17 @@ test('config symlinks and hard links are preserved rather than replaced',t=>{
  assert.throws(()=>updateSettings({expectedVersion:packet.version,set:{enabled:true}},f.file),/settings_file_not_regular/u);assert.deepEqual(fs.readFileSync(linked),before);
  fs.unlinkSync(linked);fs.symlinkSync(f.file,linked,'file');const linkedView=readSettings(linked);assert.throws(()=>updateSettings({expectedVersion:linkedView.version,set:{enabled:true}},linked),/settings_file_not_regular/u);assert.deepEqual(fs.readFileSync(f.file),before);
 });
+
+test('global scope defaults apply to old settings and preserve an explicit opt-out',t=>{
+ const {normaliseConfig}=require('../lib/config.cjs');
+ const f=fixture(t),packet=readSettings(f.file);
+ assert.equal(packet.values.goalModeOnly,true);
+ assert.equal(packet.values.maxFailureAgeDays,30);
+ assert.equal(normaliseConfig({}).goalModeOnly,true);
+ for(const value of [0,-1,0.5,'30',null])assert.throws(()=>normaliseConfig({maxFailureAgeDays:value}));
+ assert.throws(()=>normaliseConfig({goalModeOnly:'false'}));
+ updateSettings({expectedVersion:packet.version,set:{goalModeOnly:false,maxFailureAgeDays:7}},f.file);
+ const popup=readSettings(f.file,{popup:true});
+ assert.equal(popup.values.goalModeOnly,false);
+ assert.equal(popup.values.maxFailureAgeDays,7);
+});

@@ -2,14 +2,17 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const parent=fs.realpathSync(os.tmpdir()),root=fs.mkdtempSync(path.join(parent,'compact-runtime-control-')),oldHome=process.env.CODEX_HOME,oldData=process.env.COMPACT_TRIGGER_DATA;
 process.env.CODEX_HOME=root;process.env.COMPACT_TRIGGER_DATA=root;
 const {createRuntime}=require('../lib/runtime.cjs'),control=require('../lib/control-command.cjs'),desktop=require('../lib/desktop.cjs'),{defaults}=require('./fixtures/recovery-config.cjs');
+const indexFile=path.join(root,'state_5.sqlite');
+function resetIndex(){const index=new DatabaseSync(indexFile);try{index.exec("DROP TABLE IF EXISTS threads;CREATE TABLE threads (id TEXT,cwd TEXT,rollout_path TEXT,archived INTEGER,attached_thread_parent_id TEXT,source TEXT,thread_source TEXT)");index.prepare('INSERT INTO threads (id,archived) VALUES (?,0)').run('target');}finally{index.close();}}
 const db=new DatabaseSync(path.join(root,'goals_1.sqlite'));
 db.exec('CREATE TABLE thread_goals (thread_id TEXT, goal_id TEXT, objective TEXT, status TEXT, token_budget INTEGER, tokens_used INTEGER, time_used_seconds INTEGER)');
 test.after(()=>{db.close();if(oldHome===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=oldHome;if(oldData===undefined)delete process.env.COMPACT_TRIGGER_DATA;else process.env.COMPACT_TRIGGER_DATA=oldData;assert.equal(path.dirname(fs.realpathSync(root)),parent);assert.equal(fs.lstatSync(root).isSymbolicLink(),false);fs.rmSync(root,{recursive:true,force:true});});
 function fixture(t){
+ resetIndex();
  for(const directory of ['state','pending','tasks','inspection'])fs.rmSync(path.join(root,directory),{recursive:true,force:true});
  db.exec('DELETE FROM thread_goals');db.prepare('INSERT INTO thread_goals VALUES (?,?,?,?,?,?,?)').run('target','original-goal','Original objective','blocked',null,10,2);
  const settings={...defaults,enabled:true},runtime=createRuntime('caller',settings),calls=[],acquireModelTestLease=runtime.deps.acquireModelTestLease;runtime.deps.config=()=>settings;runtime.deps.acquireSessionLease=async()=>({release:async()=>true});runtime.deps.acquireModelTestLease=async()=>({release:async()=>true});
- const snapshot={thread:{id:'target',model:'same-model',reasoningEffort:'max',status:{type:'idle'}},turns:[{id:'failed-turn',status:'failed',items:[]}]};
+ const snapshot={thread:{id:'target',model:'same-model',reasoningEffort:'max',status:{type:'idle'}},turns:[{id:'failed-turn',status:'failed',completedAt:Date.now(),items:[]}]};
  runtime.app.call=async(method,params)=>{assert.equal(method,'read_thread');assert.equal(params.threadId,'target');return structuredClone(snapshot);};
  const originalControl=control.command,originalDesktop=desktop.command;t.after(()=>{control.command=originalControl;desktop.command=originalDesktop;});
  desktop.command=async()=>{throw new Error('Unexpected desktop action');};return {settings,runtime,snapshot,calls,originalDesktop,goal:runtime.goal('target'),acquireModelTestLease};
@@ -22,7 +25,7 @@ test('scan inspection exposes unreadable source evidence and the next scan rerea
  const f=fixture(t);let unavailable=true,compacts=0;f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};f.runtime.deps.validateGoalTestResult=()=>true;
  f.runtime.app.call=async method=>{if(method==='list_threads')return {threads:[{id:'target',status:{type:'idle'}}],nextCursor:null};if(unavailable)throw new Error('source_connection_lost');return structuredClone(f.snapshot);};
  const inspected=await f.runtime.scan({inspect:true});assert.equal(inspected[0]?.status,'evidence_pending');assert.equal(inspected[0].reason,'source_connection_lost');assert.equal((await f.runtime.scan())[0].status,'evidence_pending');assert.equal(compacts,0);
- unavailable=false;f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'reread-compact',status:'completed',items:[{type:'contextCompaction'}]});};f.runtime.deps.goalTest=async()=>({passed:true});f.runtime.deps.resume=async()=>db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');
+ unavailable=false;f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'reread-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});};f.runtime.deps.goalTest=async()=>({passed:true});f.runtime.deps.resume=async()=>db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');
  assert.equal((await f.runtime.scan())[0].status,'recovered');assert.equal(compacts,1);assert.equal(f.runtime.goal('target').goal_id,'original-goal');
 });
 test('the actual runtime scan applies notify policy and writes the project record without model or desktop actions',async t=>{
@@ -93,30 +96,30 @@ test('the native runtime leaves explicit authentication errors for the user with
 test('the actual runtime rejects an old passed cache with no committed sealed result',async t=>{
  const f=fixture(t),validate=f.runtime.deps.validateGoalTestResult;let tests=0,resumes=0;assert.equal(typeof validate,'function');
  for(const directory of ['state','pending','tasks'])fs.rmSync(path.join(root,directory),{recursive:true,force:true});f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};
- f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'sealed-cache-compact',status:'completed',items:[{type:'contextCompaction'}]});f.runtime.deps.goalTest=async()=>{tests++;return {passed:true,answer:'21'};};f.runtime.deps.resume=async()=>{resumes++;throw Object.assign(new Error('resume_button_not_unique'),{safeToRetry:true});};f.runtime.deps.validateGoalTestResult=()=>true;
+ f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'sealed-cache-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});f.runtime.deps.goalTest=async()=>{tests++;return {passed:true,answer:'21'};};f.runtime.deps.resume=async()=>{resumes++;throw Object.assign(new Error('resume_button_not_unique'),{safeToRetry:true});};f.runtime.deps.validateGoalTestResult=()=>true;
  assert.equal((await f.runtime.engine.scanOne('target')).status,'deferred');f.runtime.deps.validateGoalTestResult=validate;const second=await f.runtime.engine.scanOne('target');assert.equal(second.status,'goal_test_failed');assert.equal(second.reason,'test_result_not_committed');assert.equal(tests,1);assert.equal(resumes,1);assert.equal(f.runtime.goal('target').status,'blocked');
 });
 test('the actual runtime rejects a fresh pass without its durable audit',async t=>{
  const f=fixture(t);for(const directory of ['state','pending','tasks'])fs.rmSync(path.join(root,directory),{recursive:true,force:true});f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};
- f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'unaudited-compact',status:'completed',items:[{type:'contextCompaction'}]});f.runtime.deps.goalTest=async()=>({passed:true,answer:'21'});f.runtime.deps.resume=async()=>{throw new Error('an unaudited result must not resume');};
+ f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'unaudited-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});f.runtime.deps.goalTest=async()=>({passed:true,answer:'21'});f.runtime.deps.resume=async()=>{throw new Error('an unaudited result must not resume');};
  const result=await f.runtime.engine.scanOne('target');assert.equal(result.status,'goal_test_failed');assert.equal(result.reason,'test_result_not_committed');assert.equal(f.runtime.goal('target').status,'blocked');
 });
 test('the actual runtime accepts raw evidence and a durable sealed audit before resuming the original Goal',async t=>{
  const f=fixture(t);for(const directory of ['state','pending','tasks'])fs.rmSync(path.join(root,directory),{recursive:true,force:true});f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};
- const index=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>index.close());index.exec('CREATE TABLE threads (id TEXT,cwd TEXT,rollout_path TEXT,attached_thread_parent_id TEXT,source TEXT,thread_source TEXT)');let temporary,deleted=0,markedRead=0,resumes=0;
+ const index=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>index.close());let temporary,deleted=0,markedRead=0,resumes=0;
  f.runtime.app.call=async(method,args)=>{
   if(method==='read_thread')return structuredClone(args.threadId==='target'?f.snapshot:temporary);
   if(method==='create_thread'){
    const id='audited-test',cwd=path.join(process.env.USERPROFILE,'Documents/Codex',args.target.directoryName),file=path.join(root,'audited-test.jsonl'),reply='独立推理。\n最终答案：21';
    temporary={thread:{id,title:args.title,cwd,model:args.model,reasoningEffort:args.thinking,status:{type:'idle'}},turns:[{id:'audited-turn',status:'completed',items:[{type:'userMessage'},{type:'agentMessage',phase:'final',text:reply}]}]};
    const rows=[{type:'session_meta',payload:{id,cwd}},{type:'turn_context',payload:{turn_id:'audited-turn',model:args.model,effort:args.thinking}},{type:'event_msg',payload:{type:'task_started',turn_id:'audited-turn'}},{type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:args.prompt}]}},{type:'response_item',payload:{type:'message',role:'assistant',phase:'final',content:[{type:'output_text',text:reply}]}},{type:'event_msg',payload:{type:'task_complete',turn_id:'audited-turn'}}];
-   fs.writeFileSync(file,rows.map(row=>JSON.stringify(row)).join('\n')+'\n');index.prepare('INSERT INTO threads VALUES (?,?,?,?,?,?)').run(id,cwd,file,null,'','');return {threadId:id,hostId:'local',projectlessOutputDirectory:path.join(cwd,'outputs')};
+   fs.writeFileSync(file,rows.map(row=>JSON.stringify(row)).join('\n')+'\n');index.prepare('INSERT INTO threads (id,cwd,rollout_path,attached_thread_parent_id,source,thread_source) VALUES (?,?,?,?,?,?)').run(id,cwd,file,null,'','');return {threadId:id,hostId:'local',projectlessOutputDirectory:path.join(cwd,'outputs')};
   }
   if(method==='delete_thread'){assert.equal(args.threadId,temporary.thread.id);deleted++;return {threadId:args.threadId,deleted:true};}
   if(method==='set_thread_read_state'){assert.equal(args.threadId,temporary.thread.id);assert.equal(args.source,'codex');assert.equal(args.hostId,'local');assert.equal(args.read,true);markedRead++;return {threadId:args.threadId,read:true};}
   throw new Error('Unexpected app method: '+method);
  };
- f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'audited-compact',status:'completed',items:[{type:'contextCompaction'}]});
+ f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'audited-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});
  f.runtime.deps.resume=async()=>{resumes++;const saved=require('../lib/test-records.cjs').findRecord('audited-test',{},root);assert.equal(saved.result.sealed,true);assert.equal(f.runtime.deps.validateGoalTestResult(saved.result,f.snapshot,f.settings.goalTest),true);db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');};
  const result=await f.runtime.engine.scanOne('target');assert.equal(result.status,'recovered');assert.equal(resumes,1);assert.equal(markedRead,1);assert.equal(deleted,0);assert.equal(f.runtime.goal('target').goal_id,'original-goal');assert.equal(require('../lib/test-records.cjs').findRecord('audited-test',{},root).deleted,false);
 });
@@ -151,7 +154,7 @@ test('the real pending Stop-job scan route retries one wrong answer and resumes 
  writeJson(path.join(root,'pending',hash('target')+'.json'),{id:'target',stop:true,turnId:'failed-turn'});
  f.runtime.app.call=async(method)=>method==='list_threads'?{threads:[],nextCursor:null}:structuredClone(f.snapshot);
  f.runtime.deps.report=()=>{};
- f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'compact-turn',status:'completed',items:[{type:'contextCompaction'}]});};
+ f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'compact-turn',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});};
  f.runtime.deps.observeCompact=undefined;
  f.runtime.deps.goalTest=async()=>{attempts++;return {passed:attempts===2,reason:attempts===1?'test_answer_incorrect':undefined,answer:attempts===1?'29':'21'};};
  f.runtime.deps.resume=async()=>db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');
@@ -165,7 +168,7 @@ test('a durable task record is a restart discovery source when the legacy pendin
  f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};
  writeTask(taskFile(root,'target\nfailed-turn'),createTask({jobKind:'exception_recovery',jobKey:'target\nfailed-turn',sourceThreadId:'target',interruptionId:'failed-turn'}));
  f.runtime.app.call=async(method)=>method==='list_threads'?{threads:[],nextCursor:null}:structuredClone(f.snapshot);f.runtime.deps.report=()=>{};
- f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'compact-turn',status:'completed',items:[{type:'contextCompaction'}]});};f.runtime.deps.observeCompact=undefined;f.runtime.deps.goalTest=async()=>({passed:true,answer:'21'});f.runtime.deps.resume=async()=>db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');
+ f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'compact-turn',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});};f.runtime.deps.observeCompact=undefined;f.runtime.deps.goalTest=async()=>({passed:true,answer:'21'});f.runtime.deps.resume=async()=>db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');
  const result=await f.runtime.scan();assert.equal(result[0].status,'recovered');assert.equal(compacts,1);assert.equal(require('../lib/task-state.cjs').readTask(taskFile(root,'target\nfailed-turn')).writerVersion,require('../.codex-plugin/plugin.json').version);
 });
 test('the runtime persists the project record before a status page or notification failure',t=>{
@@ -183,7 +186,7 @@ test('a failed project write remains visible in the status page without changing
 test('native recovery and its pending model test leave the desktop lock available',async t=>{
  const f=fixture(t),lock=path.join(root,'desktop.lock');for(const directory of ['state','pending','tasks'])fs.rmSync(path.join(root,directory),{recursive:true,force:true});f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};
  f.runtime.deps.validateGoalTestResult=()=>true;
- control.command=async(deps,home,snapshot,settings,action)=>{assert.equal(fs.existsSync(lock),false);if(action==='compact')f.snapshot.turns.unshift({id:'short-lock-compact',status:'completed',items:[{type:'contextCompaction'}]});else db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');return {};};
+ control.command=async(deps,home,snapshot,settings,action)=>{assert.equal(fs.existsSync(lock),false);if(action==='compact')f.snapshot.turns.unshift({id:'short-lock-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});else db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');return {};};
  let finishTest,started;const testing=new Promise(resolve=>started=resolve);f.runtime.deps.observeCompact=async()=>{assert.equal(fs.existsSync(lock),false);return {status:'healthy',snapshot:structuredClone(f.snapshot),compactionTurnId:'short-lock-compact'};};f.runtime.deps.goalTest=()=>{started();return new Promise(resolve=>finishTest=resolve);};
  const result=f.runtime.engine.scanOne('target');await Promise.race([testing,result.then(value=>{throw new Error('test_not_started: '+JSON.stringify(value));})]);
  try{const release=require('../lib/recovery.cjs').acquireLock(lock);assert.ok(release);release();}finally{finishTest({passed:true,answer:'21'});}
@@ -226,9 +229,9 @@ test('an unknown creation blocks its own replay while later requests can acquire
 });
 test('the real runtime reconciles a lost creation response and resumes the original Goal after IQ completion',async t=>{
  const f=fixture(t),{findRecord,pendingTestRecords}=require('../lib/test-records.cjs');
- for(const name of ['model-tests.jsonl','临时模型测试记录.md'])fs.rmSync(path.join(root,name),{force:true});const state=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>state.close());state.exec('DROP TABLE IF EXISTS threads;CREATE TABLE threads (id TEXT,cwd TEXT,rollout_path TEXT,archived INTEGER,attached_thread_parent_id TEXT,source TEXT,thread_source TEXT)');
+ for(const name of ['model-tests.jsonl','临时模型测试记录.md'])fs.rmSync(path.join(root,name),{force:true});const state=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>state.close());
  const id='reconciled-test',file=path.join(root,'reconciled-test.jsonl');let rows,snapshot,creates=0,resumes=0;f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};f.runtime.deps.acquireModelTestLease=f.acquireModelTestLease;
- f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'reconcile-compact',status:'completed',items:[{type:'contextCompaction'}]});f.runtime.deps.resume=async()=>{resumes++;db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');};
+ f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'reconcile-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});f.runtime.deps.resume=async()=>{resumes++;db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');};
  f.runtime.app.call=async(method,args)=>{
   if(method==='read_thread')return structuredClone(args.threadId==='target'?f.snapshot:snapshot);
   assert.equal(method,'create_thread');creates++;const cwd=path.join(process.env.USERPROFILE,'Documents/Codex',args.target.directoryName),prompt=args.prompt.replace(/&/gu,'&amp;').replace(/</gu,'&lt;').replace(/>/gu,'&gt;');
@@ -286,7 +289,7 @@ for(const [channel,threadStatus] of [
    return {confirmed:true,goalId:'original-goal',commandAttempted:true};
   }
   control.command=async(deps,home,snapshot,settings,action,options)=>{
-   if(channel==='new-turn')f.snapshot.turns.unshift({id:'user-turn',status:'completed',items:[]});
+   if(channel==='new-turn')f.snapshot.turns.unshift({id:'user-turn',status:'completed',completedAt:Date.now(),items:[]});
    if(channel==='desktop'||channel==='new-turn')throw Object.assign(new Error('control_owner_unavailable'),{delivery:'not_sent'});
    return send(action,options);
   };
@@ -321,13 +324,13 @@ test('the runtime creates a fresh IQ attempt after an unknown creation and resum
  const f=fixture(t),{findRecord,pendingTestRecords}=require('../lib/test-records.cjs');
  for(const name of ['model-tests.jsonl','临时模型测试记录.md'])fs.rmSync(path.join(root,name),{force:true});
  const state=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>state.close());
- state.exec('DROP TABLE IF EXISTS threads;CREATE TABLE threads (id TEXT,cwd TEXT,rollout_path TEXT,archived INTEGER,attached_thread_parent_id TEXT,source TEXT,thread_source TEXT)');
+
  const id='fresh-after-unknown',file=path.join(root,'fresh-after-unknown.jsonl');
  let snapshot,creates=0,compacts=0,resumes=0;
  f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};
  Object.assign(f.runtime.deps,{
   report:()=>{},observeCompact:undefined,wait:async()=>{},acquireModelTestLease:f.acquireModelTestLease,
-  compact:async()=>{compacts++;f.snapshot.turns.unshift({id:'fresh-compact',status:'completed',items:[{type:'contextCompaction'}]});},
+  compact:async()=>{compacts++;f.snapshot.turns.unshift({id:'fresh-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});},
   resume:async()=>{resumes++;db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');}
  });
  f.runtime.app.call=async(method,args)=>{
@@ -362,4 +365,56 @@ test('the runtime creates a fresh IQ attempt after an unknown creation and resum
  assert.equal(intents.length,2);assert.notEqual(intents[0].requestKey,intents[1].requestKey);
  assert.equal(pendingTestRecords(root).length,1);assert.equal(pendingTestRecords(root)[0].intent.creationId,intents[0].creationId);
  const lease=await restarted.deps.acquireModelTestLease({sourceThreadId:'other-goal',requestKey:'later-test'});assert.ok(lease);await lease.release();
+});
+
+for(const reason of ['thread_archived','thread_missing'])test(reason+' blocks scans, restarts and queued recovery before reading the thread',async t=>{
+ const f=fixture(t),{writeJson,hash}=require('../lib/recovery.cjs'),{createTask,writeTask,taskFile,readTask}=require('../lib/task-state.cjs');
+ const id='target',key=id+'\nfailed-turn',pending=path.join(root,'pending',hash(id)+'.json'),task=taskFile(root,key);
+ writeTask(task,createTask({jobKind:'exception_recovery',jobKey:key,sourceThreadId:id,interruptionId:'failed-turn',phase:'waiting_retry',nextAttemptAt:new Date().toISOString()}));
+ writeJson(pending,{id,turnId:'failed-turn',stop:true});
+ writeJson(path.join(root,'inspection',id+'.json'),{sourceThreadId:id,status:'paused_owned',pauseReceipt:{confirmed:true,goalId:'original-goal'}});
+ const index=new DatabaseSync(indexFile);try{index.exec(reason==='thread_archived'?"UPDATE threads SET archived=1 WHERE id='target'":"DELETE FROM threads WHERE id='target'");}finally{index.close();}
+ let reads=0;
+ f.runtime.app.call=async method=>{if(method==='list_threads')return {threads:[{id,status:{type:'idle'}}]};reads++;throw new Error('excluded thread read');};
+ f.runtime.deps.report=()=>{};
+ assert.deepEqual(await f.runtime.scan({registerOnly:true}),[]);
+ assert.equal(readTask(task).phase,'superseded');
+ assert.equal(fs.existsSync(pending),false);
+ const before=fs.readFileSync(task);
+ const restarted=createRuntime('caller',f.settings);restarted.deps.config=()=>f.settings;restarted.app.call=f.runtime.app.call;
+ assert.deepEqual(await restarted.engine.recover(id,{retryGoalTest:true}),{status:'changed',reason});
+ assert.deepEqual(await restarted.scan({retryTasks:[{sourceThreadId:id}]}),[{id,status:'changed',reason}]);
+ assert.deepEqual(fs.readFileSync(task),before);
+ assert.equal(reads,0);
+});
+test('Goal mode is required by default and an explicit opt-out allows ordinary Stop recovery',async t=>{
+ const f=fixture(t),{normaliseConfig}=require('../lib/config.cjs');
+ Object.assign(f.settings,normaliseConfig({enabled:true,stopHookEnabled:true,triggerPatterns:['context limit']}));
+ db.exec('DELETE FROM thread_goals');
+ f.snapshot.turns[0].error={message:'context limit'};
+ f.runtime.deps.report=()=>{};
+ let reads=0,compacts=0;f.runtime.app.call=async()=>{reads++;return structuredClone(f.snapshot);};
+ f.runtime.deps.compact=async()=>{compacts++;f.snapshot.turns.unshift({id:'compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});};
+ f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};
+ assert.equal((await f.runtime.engine.recover('target',{stop:true,turnId:'failed-turn'})).reason,'goal_required');
+ assert.equal(reads,0);assert.equal(compacts,0);
+ f.settings.goalModeOnly=false;
+ assert.equal((await f.runtime.engine.recover('target',{stop:true,turnId:'failed-turn'})).status,'recovered');
+ assert.equal(compacts,1);
+});
+test('a chat archived after discovery cannot execute a queued command',async t=>{
+ const f=fixture(t);
+ f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};
+ f.runtime.app.call=async method=>method==='list_threads'?{threads:[f.snapshot.thread]}:structuredClone(f.snapshot);
+ const jobs=await f.runtime.scan({registerOnly:true});assert.equal(jobs[0].status,'queued');
+ const index=new DatabaseSync(indexFile);try{index.exec("UPDATE threads SET archived=1 WHERE id='target'");}finally{index.close();}
+ f.runtime.deps.compact=async()=>assert.fail('archived command');
+ assert.equal((await f.runtime.engine.recover('target',jobs[0].options)).reason,'thread_archived');
+});
+test('archiving before native fallback prevents any desktop navigation',async t=>{
+ const f=fixture(t);
+ control.command=async()=>{const index=new DatabaseSync(indexFile);try{index.exec("UPDATE threads SET archived=1 WHERE id='target'");}finally{index.close();}throw Object.assign(new Error('control_owner_unavailable'),{delivery:'not_sent'});};
+ let desktopCalls=0;desktop.command=async()=>{desktopCalls++;};
+ await assert.rejects(f.runtime.deps.compact(f.snapshot,f.settings,{}),e=>e.scopeResult?.reason==='thread_archived');
+ assert.equal(desktopCalls,0);
 });

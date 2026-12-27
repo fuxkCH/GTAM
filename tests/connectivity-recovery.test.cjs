@@ -206,3 +206,21 @@ test('a legacy unknown resume receipt is reconciled without sending another resu
  writeTask(taskFile(f.root,jobKey),createTask({jobKind:'exception_recovery',jobKey,sourceThreadId:'source',phase:'reconcile_pending',pauseReceipt:{resumeAttempted:true,resumeDelivery:'unknown'}}));
  assert.equal((await f.engine().scanOne('source')).status,'resume_unconfirmed');f.advance(1000);assert.equal((await f.engine().scanOne('source')).status,'resume_unconfirmed');assert.deepEqual(f.calls,[]);
 });
+
+test('the session lease remains held until the asynchronous resume and its state writes finish',async t=>{
+ const f=fixture(t);
+ assert.equal((await f.engine().scanOne('source')).status,'waiting_retry');
+ f.advance(1);
+ let releaseCommand,started,released=false;
+ const ready=new Promise(resolve=>started=resolve),finish=new Promise(resolve=>releaseCommand=resolve);
+ f.deps.acquireSessionLease=async()=>({release:async()=>{released=true;}});
+ const original=f.deps.resumeConnectivity;
+ f.deps.resumeConnectivity=async(...args)=>{started();await finish;assert.equal(released,false);return original(...args);};
+ const pending=f.engine().scanOne('source');
+ await ready;
+ assert.equal(released,false);
+ releaseCommand();
+ assert.equal((await pending).status,'connectivity_pending');
+ assert.equal(released,true);
+ assert.equal(readTask(taskFile(f.root,'source\nfailed')).phase,'waiting_retry');
+});

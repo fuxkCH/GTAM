@@ -9,7 +9,9 @@ test('TypeScript settings UI reads, validates, saves, rejects stale edits and fi
  context=await chromium.launchPersistentContext(path.join(root,'browser'),{channel:'msedge',headless:true,args:['--app='+server.url],viewport:{width:1040,height:800},colorScheme:'light'});const page=context.pages()[0]||await context.newPage(),errors=[],external=[];
  page.setDefaultTimeout(5000);
  page.on('pageerror',error=>errors.push(error.message));await page.route('**/*',route=>{if(new URL(route.request().url()).origin!==server.origin){external.push(route.request().url());return route.abort();}return route.continue();});
- if(!page.url().startsWith(server.origin+'/'))await page.goto(server.url);await page.getByText('已载入当前配置。修改后请点击“保存更改”。',{exact:true}).waitFor();assert.equal(new URL(page.url()).hash,'');assert.equal(await page.locator('img').count(),0);assert.deepEqual(await page.locator('#sections [role=tab]').allTextContents(),['触发机制','事件处理','智商测试','智商巡检','日志']);assert.equal(await page.locator('[role=tabpanel]:visible').count(),1);assert.equal(await page.locator('#settings .field [name]').count(),52);assert.equal(await page.locator('#goalTestExpectedAnswer').getAttribute('type'),'password');assert.equal(await page.locator('#goalTestQuestion').getAttribute('rows'),'10');assert.equal(await page.locator('#contextTriggerPatternsJson').getAttribute('rows'),'8');
+ if(!page.url().startsWith(server.origin+'/'))await page.goto(server.url);await page.getByText('已载入当前配置。修改后请点击“保存更改”。',{exact:true}).waitFor();assert.equal(new URL(page.url()).hash,'');assert.equal(await page.locator('img').count(),0);assert.deepEqual(await page.locator('#sections [role=tab]').allTextContents(),['触发机制','事件处理','智商测试','智商巡检','日志']);assert.equal(await page.locator('[role=tabpanel]:visible').count(),1);assert.equal(await page.locator('#settings .field [name]').count(),54);assert.equal(await page.locator('#goalTestExpectedAnswer').getAttribute('type'),'password');assert.equal(await page.locator('#goalTestQuestion').getAttribute('rows'),'10');assert.equal(await page.locator('#contextTriggerPatternsJson').getAttribute('rows'),'8');
+ assert.equal(await page.locator('#goalModeOnly').isChecked(),true);
+ assert.equal(await page.locator('#maxFailureAgeDays').inputValue(),'30');
  const notificationDuration=page.locator('#notificationDurationSeconds');
  assert.ok(await notificationDuration.isVisible());
  assert.equal(await notificationDuration.inputValue(),'3');
@@ -116,8 +118,13 @@ test('TypeScript settings UI reads, validates, saves, rejects stale edits and fi
  await page.getByRole('tab',{name:'智商测试'}).click();assert.equal(await page.locator('#goalTestQuestion').isVisible(),true);
  await page.getByRole('button',{name:'显示预期答案',exact:true}).click();assert.equal(await page.locator('#goalTestExpectedAnswer').inputValue(),'hidden-answer');await page.getByRole('button',{name:'隐藏预期答案',exact:true}).click();await page.getByRole('tab',{name:'触发机制'}).click();
  await notificationDuration.fill('7');
+ await page.locator('#goalModeOnly').uncheck();
+ await page.locator('#maxFailureAgeDays').fill('14');
  await page.locator('#scanIntervalSeconds').fill('180');await page.getByRole('button',{name:'保存更改',exact:true}).click();await page.getByText('已保存。后续扫描读取新配置，正在执行的任务仍会复核安全条件。',{exact:true}).waitFor();assert.equal(JSON.parse(fs.readFileSync(file)).scanIntervalSeconds,180);assert.equal(JSON.parse(fs.readFileSync(file)).custom,'retain');
- assert.equal(JSON.parse(fs.readFileSync(file)).notificationDurationSeconds,7);
+ const savedScope=JSON.parse(fs.readFileSync(file));
+ assert.equal(savedScope.goalModeOnly,false);
+ assert.equal(savedScope.maxFailureAgeDays,14);
+ assert.equal(savedScope.notificationDurationSeconds,7);
  let releaseSave;const held=new Promise(resolve=>releaseSave=resolve),intercept=async route=>{if(route.request().method()==='POST')await held;await route.continue();};await page.route(server.origin+'/api/settings',intercept);
  await page.locator('#scanIntervalSeconds').fill('7200');await page.getByRole('button',{name:'保存更改',exact:true}).click();try{await page.getByText('正在保存配置…',{exact:true}).waitFor();assert.equal(await page.getByText('已保存。后续扫描读取新配置，正在执行的任务仍会复核安全条件。',{exact:true}).count(),0);}finally{releaseSave();}await page.unroute(server.origin+'/api/settings',intercept);
  await page.getByText('已保存。后续扫描读取新配置，正在执行的任务仍会复核安全条件。',{exact:true}).waitFor();assert.equal(await page.locator('#scanIntervalSeconds').inputValue(),'3600');assert.equal(JSON.parse(fs.readFileSync(file)).scanIntervalSeconds,3600);

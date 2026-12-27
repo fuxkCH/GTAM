@@ -108,6 +108,7 @@ async function loadFailures(panel            ){
 const popupPages=[
  {id:'mechanism',title:'mechanism',groups:[
   {title:'hooks',fields:['enabled','stopHookEnabled','postModelRequestHookEnabled']},
+   {title:'threadScope',fields:['goalModeOnly','maxFailureAgeDays']},
    {title:'scan',fields:['scanEnabled','scanIntervalSeconds']},
    {title:'notifications',fields:['notificationDurationSeconds']}
  ]},

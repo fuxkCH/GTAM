@@ -5,6 +5,8 @@
   "postModelRequestHookEnabled": false,
   "scanEnabled": true,
   "scanIntervalSeconds": 300,
+  "maxFailureAgeDays": 30,
+  "goalModeOnly": true,
   "notificationDurationSeconds": 3,
   "matchMode": "contains",
   "caseSensitive": false,

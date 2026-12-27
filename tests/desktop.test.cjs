@@ -46,3 +46,13 @@ test('a Codex draft remains protected while another program has focus',async()=>
 test('Codex non-text key activity and a changing input tick do not delay an empty composer',async()=>{
  let tick=0;await prepare({call:async()=>{}},snapshot,{}, {nativeImpl:async action=>({...ready,inputInCodex:true,inputTick:action==='check-composer'?++tick:tick})});assert.equal(tick,1);
 });
+
+for(const action of ['compact','resume'])test('archiving during desktop readiness prevents '+action+' navigation',async()=>{
+ let archived=false,navigations=0,commands=0;
+ await assert.rejects(command({call:async()=>{navigations++;}},snapshot,{},action,{
+  beforeAction:async()=>{if(archived)throw new Error('thread_archived');},
+  nativeImpl:async name=>{if(name==='wait-main')archived=true;if(name==='resume-goal'||name==='compact')commands++;return ready;}
+ }),/thread_archived/);
+ assert.equal(navigations,0);
+ assert.equal(commands,0);
+});
