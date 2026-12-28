@@ -104,24 +104,44 @@ test('the actual runtime rejects a fresh pass without its durable audit',async t
  f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'unaudited-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});f.runtime.deps.goalTest=async()=>({passed:true,answer:'21'});f.runtime.deps.resume=async()=>{throw new Error('an unaudited result must not resume');};
  const result=await f.runtime.engine.scanOne('target');assert.equal(result.status,'goal_test_failed');assert.equal(result.reason,'test_result_not_committed');assert.equal(f.runtime.goal('target').status,'blocked');
 });
-test('the actual runtime accepts raw evidence and a durable sealed audit before resuming the original Goal',async t=>{
+for(const cleanupOutcome of ['deleted','owner_unavailable','unconfirmed'])test('the actual runtime accepts raw evidence and a durable sealed audit before resuming the original Goal: '+cleanupOutcome,async t=>{
  const f=fixture(t);for(const directory of ['state','pending','tasks'])fs.rmSync(path.join(root,directory),{recursive:true,force:true});f.snapshot.turns[0].error={message:defaults.triggerPatterns[0]};f.runtime.deps.report=()=>{};f.runtime.deps.observeCompact=undefined;f.runtime.deps.wait=async()=>{};
- const index=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>index.close());let temporary,deleted=0,markedRead=0,resumes=0;
+ f.snapshot.turns[0].id='audited-failure-'+cleanupOutcome;
+ const testId='audited-test-'+cleanupOutcome,index=new DatabaseSync(path.join(root,'state_5.sqlite'));t.after(()=>index.close());let temporary,deleted=0,markedRead=0,resumes=0;
+  const ownerControl=require('../lib/control-owner.cjs'),clientControl=require('../lib/control-client.cjs'),originalFind=ownerControl.findControlOwner,originalConnect=clientControl.connectControl;
+  t.after(()=>{ownerControl.findControlOwner=originalFind;clientControl.connectControl=originalConnect;});
+  ownerControl.findControlOwner=async()=>{
+   if(cleanupOutcome==='owner_unavailable')throw new Error('control_owner_unavailable');
+   return {serverPid:100,gatewayPid:99,nonce:'test-owner',socketPath:'isolated.sock',executable:'isolated.exe'};
+  };
+  clientControl.connectControl=async()=>({request:async(method,args,options)=>{
+   assert.equal(method,'thread/delete');assert.deepEqual(args,{threadId:temporary.thread.id});await options.beforeSend();
+   const saved=require('../lib/test-records.cjs').findRecord(args.threadId,{},root);assert.equal(saved.result.sealed,true);assert.equal(markedRead,1);
+   if(cleanupOutcome==='deleted')index.prepare('DELETE FROM threads WHERE id=?').run(args.threadId);
+   deleted++;return {};
+  },close:async()=>{}});
  f.runtime.app.call=async(method,args)=>{
   if(method==='read_thread')return structuredClone(args.threadId==='target'?f.snapshot:temporary);
   if(method==='create_thread'){
-   const id='audited-test',cwd=path.join(process.env.USERPROFILE,'Documents/Codex',args.target.directoryName),file=path.join(root,'audited-test.jsonl'),reply='独立推理。\n最终答案：21';
+   const id=testId,cwd=path.join(process.env.USERPROFILE,'Documents/Codex',args.target.directoryName),file=path.join(root,testId+'.jsonl'),reply='独立推理。\n最终答案：21';
    temporary={thread:{id,title:args.title,cwd,model:args.model,reasoningEffort:args.thinking,status:{type:'idle'}},turns:[{id:'audited-turn',status:'completed',items:[{type:'userMessage'},{type:'agentMessage',phase:'final',text:reply}]}]};
    const rows=[{type:'session_meta',payload:{id,cwd}},{type:'turn_context',payload:{turn_id:'audited-turn',model:args.model,effort:args.thinking}},{type:'event_msg',payload:{type:'task_started',turn_id:'audited-turn'}},{type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:args.prompt}]}},{type:'response_item',payload:{type:'message',role:'assistant',phase:'final',content:[{type:'output_text',text:reply}]}},{type:'event_msg',payload:{type:'task_complete',turn_id:'audited-turn'}}];
    fs.writeFileSync(file,rows.map(row=>JSON.stringify(row)).join('\n')+'\n');index.prepare('INSERT INTO threads (id,cwd,rollout_path,attached_thread_parent_id,source,thread_source) VALUES (?,?,?,?,?,?)').run(id,cwd,file,null,'','');return {threadId:id,hostId:'local',projectlessOutputDirectory:path.join(cwd,'outputs')};
   }
-  if(method==='delete_thread'){assert.equal(args.threadId,temporary.thread.id);deleted++;return {threadId:args.threadId,deleted:true};}
   if(method==='set_thread_read_state'){assert.equal(args.threadId,temporary.thread.id);assert.equal(args.source,'codex');assert.equal(args.hostId,'local');assert.equal(args.read,true);markedRead++;return {threadId:args.threadId,read:true};}
   throw new Error('Unexpected app method: '+method);
  };
  f.runtime.deps.compact=async()=>f.snapshot.turns.unshift({id:'audited-compact',status:'completed',completedAt:Date.now(),items:[{type:'contextCompaction'}]});
- f.runtime.deps.resume=async()=>{resumes++;const saved=require('../lib/test-records.cjs').findRecord('audited-test',{},root);assert.equal(saved.result.sealed,true);assert.equal(f.runtime.deps.validateGoalTestResult(saved.result,f.snapshot,f.settings.goalTest),true);db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');};
- const result=await f.runtime.engine.scanOne('target');assert.equal(result.status,'recovered');assert.equal(resumes,1);assert.equal(markedRead,1);assert.equal(deleted,0);assert.equal(f.runtime.goal('target').goal_id,'original-goal');assert.equal(require('../lib/test-records.cjs').findRecord('audited-test',{},root).deleted,false);
+ f.runtime.deps.resume=async()=>{resumes++;const saved=require('../lib/test-records.cjs').findRecord(testId,{},root);assert.equal(saved.result.sealed,true);assert.equal(f.runtime.deps.validateGoalTestResult(saved.result,f.snapshot,f.settings.goalTest),true);db.prepare('UPDATE thread_goals SET status=? WHERE thread_id=?').run('active','target');};
+ const result=await f.runtime.engine.scanOne('target');
+ assert.equal(result.status,'recovered',JSON.stringify({status:result.status,reason:result.reason}));
+ assert.equal(resumes,1);
+ assert.equal(markedRead,1);
+ assert.equal(deleted,cleanupOutcome==='owner_unavailable'?0:1);
+ assert.equal(f.runtime.goal('target').goal_id,'original-goal');
+ assert.equal(require('../lib/test-records.cjs').findRecord(testId,{},root).deleted,cleanupOutcome==='deleted');
+ const cleanup=require('../lib/test-records.cjs').readJournal(path.join(root,'model-tests.jsonl')).findLast(row=>row.threadId===testId&&row.type==='cleanup');
+ assert.equal(cleanup.reason,{owner_unavailable:'control_owner_unavailable',unconfirmed:'test_delete_unconfirmed'}[cleanupOutcome]);
 });
 test('desktop fallback resumes the original Goal through the real executor without editing a draft',async t=>{
  const f=fixture(t),attempts=[],actions=[];

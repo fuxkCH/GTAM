@@ -27,6 +27,72 @@ function fixture(reply="最终答案：21") {
  const app={async call(name,args){calls.push({name,args});if(name==="create_thread"){temp.thread.cwd=require("node:path").join(process.env.USERPROFILE,"Documents/Codex",args.target.directoryName);temp.thread.title=args.title;raw[0].payload.cwd=temp.thread.cwd;raw.splice(2,0,{type:"response_item",payload:{type:"message",role:"user",content:[{type:"input_text",text:args.prompt}]}});return {threadId:"temporary",hostId:"local",projectlessOutputDirectory:require("node:path").join(temp.thread.cwd,"outputs")};}if(name==="read_thread")return structuredClone(temp);if(name==="delete_thread")return {threadId:args.threadId,deleted:true};if(name==="wait_threads")throw new Error("caller_turn_already_finished");return {};}};
  return {app,temp,calls,raw,options:{deleteTest:request=>app.call("delete_thread",{threadId:request.test.threadId,source:"codex",hostId:request.test.hostId}),readTranscript:()=>raw.map(row=>JSON.stringify(row)).join("\n"),record:event=>calls.push({name:"record",args:structuredClone(event)}),loadRecord:()=>undefined,inspectTest:()=>({cwd:temp.thread.cwd,hasGoal:false,hasRelatedChats:false})}};
 }
+function nativeCleanup(f,{beforeSend=()=>{},reply={},keepIndex=false,sendError,closeError,find}={}){
+ const {deleteOwnedTest}=require('../lib/test-chat-cleanup.cjs');
+ const owner={serverPid:100,gatewayPid:99,nonce:'owner',socketPath:'isolated.sock',executable:'isolated.exe'};
+ const state={exists:true,hasGoal:false,closed:0,sent:0};
+ f.options.deleteTest=request=>deleteOwnedTest(f.app,'isolated-home',request,{
+  timeoutMs:1000,find:find||(async()=>owner),readTranscript:f.options.readTranscript,
+  inspect:()=>({exists:state.exists,cwd:state.exists?f.temp.thread.cwd:undefined,hasGoal:state.hasGoal,hasRelatedChats:false}),
+  connect:async()=>({request:async(method,args,options)=>{
+   assert.equal(method,'thread/delete');assert.deepEqual(args,{threadId:'temporary'});
+   await beforeSend(state);await options.beforeSend();state.sent++;
+   assert.equal(f.calls.some(call=>call.name==='record'&&call.args.type==='test'&&call.args.result.sealed),true);
+   if(sendError)throw new Error(sendError);
+   state.exists=keepIndex;return reply;
+  },close:async()=>{state.closed++;if(closeError)throw new Error(closeError);}})
+ });
+ return state;
+}
+test('native cleanup deletes a completed pass or wrong answer after its durable audit',async()=>{
+ for(const answer of ['21','29']){
+  const f=fixture('最终答案：'+answer),state=nativeCleanup(f);
+  const result=await runGoalTest(f.app,target,settings,f.options);
+  assert.equal(result.passed,answer==='21');assert.equal(result.deleted,true);assert.equal(result.cleanupPending,false);
+  assert.equal(state.exists,false);assert.equal(state.sent,1);assert.equal(state.closed,1);
+  assert.equal(f.calls.some(call=>call.name==='delete_thread'),false);
+ }
+});
+for(const change of ['goal','user','owner'])test('native cleanup rechecks '+change+' changes at its send boundary',async()=>{
+ const f=fixture();let reads=0;
+ const state=nativeCleanup(f,{
+  ...(change==='owner'?{find:async()=>({nonce:++reads===1?'original':'replacement'})}:{}),
+  beforeSend:current=>{
+   if(change==='goal')current.hasGoal=true;
+   if(change==='user')f.raw.push({type:'event_msg',payload:{type:'user_message',message:'Keep my work'}});
+  }
+ });
+ const result=await runGoalTest(f.app,target,settings,f.options);
+ assert.equal(result.passed,true);assert.equal(result.deleted,undefined);assert.equal(result.cleanupPending,true);
+ assert.equal(result.cleanupError,{goal:'test_chat_has_goal',user:'test_chat_has_user_input',owner:'control_owner_changed'}[change]);
+ assert.equal(state.sent,0);assert.equal(state.exists,true);assert.equal(state.closed,1);
+});
+test('native cleanup preserves a finished test when the control owner is unavailable',async()=>{
+ const f=fixture(),state=nativeCleanup(f,{find:async()=>{throw new Error('control_owner_unavailable');}});
+ const result=await runGoalTest(f.app,target,settings,f.options);
+ assert.equal(result.passed,true);assert.equal(result.cleanupPending,true);assert.equal(result.cleanupError,'control_owner_unavailable');
+ assert.equal(state.exists,true);assert.equal(state.sent,0);assert.equal(state.closed,0);
+});
+test('a proxy close failure preserves a confirmed deletion and the primary send failure',async()=>{
+ for(const sendError of [undefined,'control_connection_closed']){
+  const f=fixture(),state=nativeCleanup(f,{sendError,closeError:'control_proxy_exit_unconfirmed'});
+  const result=await runGoalTest(f.app,target,settings,f.options);
+  assert.equal(result.passed,true);assert.equal(state.closed,1);
+  assert.equal(result.deleted,sendError?undefined:true);assert.equal(result.cleanupPending,!!sendError);
+  assert.equal(result.cleanupError,sendError||'control_proxy_exit_unconfirmed');
+  assert.equal(f.calls.at(-1).args.deleted,!sendError);
+ }
+});
+for(const scenario of [
+ {name:'remaining index row',keepIndex:true,reason:'test_delete_unconfirmed'},
+ {name:'missing response',reply:null,reason:'test_delete_unconfirmed'},
+ {name:'lost response',sendError:'control_connection_closed',reason:'control_connection_closed'}
+])test('native cleanup records an unconfirmed deletion for '+scenario.name,async()=>{
+ const f=fixture(),state=nativeCleanup(f,scenario);
+ const result=await runGoalTest(f.app,target,settings,f.options);
+ assert.equal(result.passed,true);assert.equal(result.deleted,undefined);assert.equal(result.cleanupPending,true);assert.equal(result.cleanupError,scenario.reason);
+ assert.equal(state.sent,1);assert.equal(state.closed,1);assert.equal(f.calls.at(-1).args.deleted,false);
+});
 test("a fresh test saves its result before deleting the temporary chat",async()=>{
  const f=fixture();const result=await runGoalTest(f.app,target,settings,f.options);
  assert.equal(result.passed,true);assert.equal(result.answer,"21");
@@ -163,17 +229,17 @@ test("a failed local record prevents deletion and Goal recovery",async()=>{
  const f=fixture();const result=await runGoalTest(f.app,target,settings,{...f.options,record:()=>{throw new Error("disk_full");}});
  assert.equal(result.passed,false);assert.equal(result.reason,"test_record_failed");assert.ok(!f.calls.some(call=>["delete_thread","set_thread_archived"].includes(call.name)));
 });
-test("an unconfirmed conditional deletion retains the exact test without an archive fallback",async()=>{
+test("an unconfirmed deletion retains the exact test without an archive fallback",async()=>{
  const f=fixture(),original=f.app.call;
  f.app.call=async(name,args)=>name==="delete_thread"?{threadId:"temporary",deleted:false}:original(name,args);
  const result=await runGoalTest(f.app,target,settings,f.options);
  assert.equal(result.passed,true);assert.equal(result.cleanupError,"test_delete_unconfirmed");assert.equal(result.cleanupPending,true);assert.ok(!f.calls.some(call=>call.name==="set_thread_archived"));assert.equal(f.calls.at(-1).args.deleted,false);
 });
-test("an unavailable conditional-delete capability cannot fall back to ordinary deletion",async()=>{
+test("an unavailable cleanup adapter preserves the exact test and its audit",async()=>{
  const f=fixture();delete f.options.deleteTest;const result=await runGoalTest(f.app,target,settings,f.options);
  assert.equal(result.passed,true);assert.equal(result.sealed,true);assert.equal(result.deleted,undefined);assert.equal(result.cleanupPending,true);assert.equal(result.cleanupError,'test_conditional_delete_unavailable');assert.equal(f.calls.some(call=>['delete_thread','set_thread_archived'].includes(call.name)),false);assert.equal(f.calls.at(-1).args.threadId,'temporary');assert.equal(f.calls.at(-1).args.deleted,false);
 });
-test("conditional deletion receives the sealed content and can refuse new user content after the last check",async()=>{
+test("the cleanup adapter receives the sealed content and can refuse changed user content",async()=>{
  const f=fixture();let requests=0;f.options.deleteTest=async request=>{
   requests++;const audited=f.calls.findLast(call=>call.name==='record'&&call.args.type==='test').args.result;assert.equal(request.expected.transcriptHash,audited.transcriptHash);assert.equal(request.expected.turnId,'test-turn');assert.equal(request.expected.proofHash,audited.proofHash);assert.equal(request.expected.requireNoGoal,true);assert.equal(request.expected.requireNoRelatedChats,true);assert.equal(request.creation.creation.threadId,'temporary');
   f.raw.push({type:'response_item',payload:{type:'message',role:'user',content:[{type:'input_text',text:'User now owns this test'}]}});return {deleted:false,threadId:'temporary',reason:'test_content_changed'};

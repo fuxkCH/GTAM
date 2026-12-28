@@ -58,7 +58,8 @@ test("the actual local ownership inspector reads goals and related chats without
  const root=fs.mkdtempSync(path.join(os.tmpdir(),"compact-owner-index-"));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const state=new DatabaseSync(path.join(root,"state_5.sqlite"));state.exec("CREATE TABLE threads(id TEXT,cwd TEXT,attached_thread_parent_id TEXT,source TEXT,thread_source TEXT)");state.prepare("INSERT INTO threads(id,cwd) VALUES (?,?)").run("temporary","test-cwd");state.close();
  const goals=new DatabaseSync(path.join(root,"goals_1.sqlite"));goals.exec("CREATE TABLE thread_goals(goal_id TEXT,thread_id TEXT)");goals.close();
- assert.deepEqual(inspectTest("temporary",root),{cwd:"test-cwd",hasGoal:false,hasRelatedChats:false});
+ assert.deepEqual(inspectTest("temporary",root),{exists:true,cwd:"test-cwd",hasGoal:false,hasRelatedChats:false});
+ assert.deepEqual(inspectTest("missing",root),{exists:false,cwd:undefined,hasGoal:false,hasRelatedChats:false});
  const addState=new DatabaseSync(path.join(root,"state_5.sqlite"));addState.prepare("INSERT INTO threads(id,attached_thread_parent_id) VALUES (?,?)").run("keep-related","temporary");addState.close();
  const addGoal=new DatabaseSync(path.join(root,"goals_1.sqlite"));addGoal.prepare("INSERT INTO thread_goals VALUES (?,?)").run("keep-goal","temporary");addGoal.close();
  const result=inspectTest("temporary",root);assert.equal(result.hasGoal,true);assert.equal(result.hasRelatedChats,true);
